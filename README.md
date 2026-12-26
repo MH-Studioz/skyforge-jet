@@ -14,6 +14,10 @@ Then open `http://localhost:3000`. three.js loads from a CDN, so you need an int
 
 On a phone, open the same link, turn the phone sideways, tap **START FLIGHT** and use the on-screen pad.
 
+## See it on a phone
+
+Turn on GitHub Pages for this repository (Settings, Pages, source: branch `main`, folder `/`). Then open `https://mh-studioz.github.io/skyforge-jet/` on the phone.
+
 ## Speed on phones
 
 The game checks the frame time and adapts. On phones and small screens it starts with lower counts: 200×200 terrain, 1200 trees, 850 cloud puffs, no multisample buffer, and a 1.25 pixel-ratio cap. Then it changes the number of pixels it draws to hold about 40–60 frames per second. Slow frames lower the pixel count to a 0.6 factor; fast frames raise it again.
@@ -58,7 +62,8 @@ The game checks the frame time and adapts. On phones and small screens it starts
 ## Files
 
 - `index.html` — page, HUD, start and end screens
-- `src/main.js` — game loop, flight model, weapons, camera, HUD
+- `src/main.js` — renderer, input, HUD, chase camera, adaptive resolution
+- `src/game.js` — flight model, weapons, drones, missiles
 - `src/world.js` — noise, terrain, sky, ocean, foliage, city, clouds
 - `src/jet.js` — jet model, vapor shader, particle pool, drones, missiles
 - `src/post.js` — god rays, anamorphic streaks, bloom, output
