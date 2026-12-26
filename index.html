@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#05080d" />
+<meta name="mobile-web-app-capable" content="yes" />
+<title>SKYFORGE — Fighter Jet</title>
+<link rel="stylesheet" href="./src/style.css" />
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div id="vignette"></div>
+
+<!-- ---------- HUD ---------- -->
+<div id="hud" class="hidden">
+  <div class="hud-tl">
+    <div class="stat"><span class="k">SPD</span><b id="spd">0</b><span class="u">km/h</span></div>
+    <div class="stat"><span class="k">ALT</span><b id="alt">0</b><span class="u">m</span></div>
+    <div class="stat small"><span class="k">MSL</span><b id="msl">6</b></div>
+  </div>
+
+  <div class="hud-tr">
+    <div id="score">0</div>
+    <div class="lbl">SCORE</div>
+  </div>
+
+  <div class="hud-bl">
+    <div class="lbl">HULL</div>
+    <div class="bar"><i id="hullbar"></i></div>
+  </div>
+
+  <div id="warn" class="warn"></div>
+  <div class="crosshair"><span></span><span></span></div>
+</div>
+
+<!-- ---------- START ---------- -->
+<div id="start">
+  <div class="panel">
+    <div class="kicker">BROWSER FLIGHT · WEBGL</div>
+    <h1>SKYFORGE</h1>
+    <p class="sub">Fly a fighter jet over an endless procedurally generated coast. Hunt the drones. Do not hit the ground.</p>
+
+    <div class="grid">
+      <div>1 · PBR jet</div>
+      <div>2 · Ridged fractal terrain</div>
+      <div>3 · Procedural foliage</div>
+      <div>4 · Particle simulation</div>
+      <div>5 · Procedural city</div>
+      <div>6 · Ocean reflections</div>
+      <div>7 · Ocean wave spectrum</div>
+      <div>8 · Ray-marched vapor</div>
+      <div>9 · Volumetric clouds</div>
+      <div>10 · God rays</div>
+      <div>11 · Anamorphic lens</div>
+    </div>
+
+    <div class="keys desk">
+      <span><b>W</b>/<b>S</b> climb / dive</span>
+      <span><b>A</b>/<b>D</b> roll</span>
+      <span><b>Q</b>/<b>E</b> yaw</span>
+      <span><b>SHIFT</b> afterburner</span>
+      <span><b>SPACE</b> cannon</span>
+      <span><b>F</b> missile</span>
+    </div>
+    <div class="keys touchkeys">
+      <span>Drag the left pad to steer</span>
+      <span>Hold <b>FIRE</b> to shoot</span>
+      <span>Tap <b>MSL</b> for a missile</span>
+      <span>Hold <b>BOOST</b> for speed</span>
+    </div>
+
+    <button id="startBtn">START FLIGHT</button>
+    <div class="hint desk">Use a keyboard. Press ENTER to fly.</div>
+    <div class="hint touchkeys">Tap START FLIGHT to fly.</div>
+  </div>
+</div>
+
+<!-- ---------- TOUCH CONTROLS ---------- -->
+<div id="touch" class="hidden">
+  <div id="stick"><div id="knob"></div><span class="stick-lbl">STEER</span></div>
+  <div id="tbtns">
+    <button id="btnBoost" class="tbtn">BOOST</button>
+    <button id="btnMsl" class="tbtn">MSL</button>
+    <button id="btnFire" class="tbtn">FIRE</button>
+  </div>
+</div>
+
+<!-- ---------- GAME OVER ---------- -->
+<div id="over" class="hidden">
+  <div class="panel small">
+    <div class="kicker">FLIGHT OVER</div>
+    <h2>YOU WENT DOWN</h2>
+    <div class="final">SCORE <b id="finalScore">0</b></div>
+    <button id="againBtn">FLY AGAIN</button>
+    <div class="hint desk">Press R or ENTER</div>
+    <div class="hint touchkeys">Tap FLY AGAIN</div>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
