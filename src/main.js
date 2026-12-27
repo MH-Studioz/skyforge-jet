@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { createWorld, createSky, terrainHeight, SUN_DIR, CITY } from './world.js?v=20';
-import { buildJet, ParticleField, makeDrone, makeMissile, makeEnemy, glowSprite } from './jet.js?v=20';
-import { createSound } from './sound.js?v=20';
-import { createGame } from './game.js?v=20';
-import { createPost } from './post.js?v=20';
-import { createPhysics } from './physics.js?v=20';
-import { createAdaptiveResolution } from './scale.js?v=20';
-import { createTouchInput } from './touch.js?v=20';
+import { createWorld, createSky, terrainHeight, SUN_DIR, CITY } from './world.js?v=21';
+import { buildJet, ParticleField, makeDrone, makeMissile, makeEnemy, glowSprite } from './jet.js?v=21';
+import { createSound } from './sound.js?v=21';
+import { createGame } from './game.js?v=21';
+import { createPost } from './post.js?v=21';
+import { createPhysics } from './physics.js?v=21';
+import { createAdaptiveResolution } from './scale.js?v=21';
+import { createTouchInput } from './touch.js?v=21';
 
 // ---------------------------------------------------------------- renderer
 // Phones get a lower pixel cap and a resolution scaler that adapts to the
@@ -141,13 +141,38 @@ if (!isSmall) createPhysics({
 });
 
 // ------------------------------------------------------------------ state
-let mode = 'menu';           // menu | play | over
+let mode = 'menu';           // menu | brief | play | paused | medal | over
 let elapsed = 0;
 let warnTimer = 0;
+let radioTimer = 0;
 let lastMission = 0;
 let bannerTimer = 0;
 
+// Saved progress and settings. If the browser blocks storage the game still
+// runs, it just forgets between visits.
+const SAVE_KEY = 'skyforge.save.v1';
+const LOW_DPR = 0.7;
+const save = { mission: 0, best: 0, sound: true, low: false };
+try {
+  const raw = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
+  if (raw && typeof raw === 'object') {
+    if (Number.isFinite(raw.mission)) save.mission = Math.max(0, Math.floor(raw.mission));
+    if (Number.isFinite(raw.best)) save.best = Math.max(0, Math.floor(raw.best));
+    if (typeof raw.sound === 'boolean') save.sound = raw.sound;
+    if (typeof raw.low === 'boolean') save.low = raw.low;
+  }
+} catch (e) { /* storage is off */ }
+
+function writeSave() {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* storage is off */ }
+}
+
+function applyQuality() {
+  res.setMaxDpr(save.low ? LOW_DPR : MAX_DPR);
+}
+
 const sound = createSound();
+applyQuality();
 
 // A bright marker over the current goal, so the mission is easy to find.
 const goalMark = glowSprite(0xffc355, 300);
@@ -161,6 +186,7 @@ const state = {
   flares: 16,
   energy: 100,
   boosting: false,
+  lock: 0,
   flaps: false,
   cannonCd: 0,
   missileCd: 0,
@@ -268,12 +294,24 @@ const keys = new Set();
 addEventListener('keydown', (e) => {
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
   keys.add(e.code);
-  if (mode !== 'play' && (e.code === 'Enter' || e.code === 'Space')) startGame();
-  else if (e.code === 'KeyR') startGame();
+
+  if (e.code === 'KeyP' || e.code === 'Escape') {
+    if (!e.repeat) togglePause();
+    return;
+  }
+  if (mode === 'menu' || mode === 'over') {
+    if ((e.code === 'Enter' || e.code === 'Space' || e.code === 'KeyR') && !e.repeat) startGame();
+    return;
+  }
+  if (mode === 'brief' || mode === 'medal') {
+    if ((e.code === 'Enter' || e.code === 'Space') && !e.repeat) cardGo();
+    return;
+  }
+  if (mode === 'paused') return;
   if (mode === 'play' && !e.repeat) {
     if (e.code === 'KeyV') game.toggleFlaps();
     else if (e.code === 'KeyG') game.launchFlares();
-    else if (e.code === 'KeyM') showWarn(sound.toggleMute() ? 'SOUND OFF' : 'SOUND ON', 0.9);
+    else if (e.code === 'KeyM') setSound(!save.sound);
   }
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -315,12 +353,163 @@ const ui = {
   finalScore: document.getElementById('finalScore'),
   finalMissions: document.getElementById('finalMissions'),
   touch: document.getElementById('touch'),
+  startBtn: document.getElementById('startBtn'),
+  freshBtn: document.getElementById('freshBtn'),
+  bestLine: document.getElementById('bestLine'),
+  lock: document.getElementById('lock'),
+  radio: document.getElementById('radio'),
+  radioText: document.getElementById('radioText'),
+  flareBtnCnt: document.getElementById('flareBtnCnt'),
+  pauseBtn: document.getElementById('pauseBtn'),
+  pause: document.getElementById('pause'),
+  resumeBtn: document.getElementById('resumeBtn'),
+  quitBtn: document.getElementById('quitBtn'),
+  soundBtn: document.getElementById('soundBtn'),
+  qualityBtn: document.getElementById('qualityBtn'),
+  card: document.getElementById('card'),
+  cardKicker: document.getElementById('cardKicker'),
+  cardTitle: document.getElementById('cardTitle'),
+  cardHint: document.getElementById('cardHint'),
+  cardRows: document.getElementById('cardRows'),
+  cardBtn: document.getElementById('cardBtn'),
 };
 
-document.getElementById('startBtn').addEventListener('click', startGame);
-document.getElementById('againBtn').addEventListener('click', startGame);
+let cardAction = 'fly';
 
-function startGame() {
+ui.startBtn.addEventListener('click', () => startGame(false));
+ui.freshBtn.addEventListener('click', () => startGame(true));
+document.getElementById('againBtn').addEventListener('click', () => startGame(false));
+ui.cardBtn.addEventListener('click', cardGo);
+ui.pauseBtn.addEventListener('click', () => togglePause());
+ui.resumeBtn.addEventListener('click', () => togglePause());
+ui.quitBtn.addEventListener('click', quitToMenu);
+ui.soundBtn.addEventListener('click', () => setSound(!save.sound));
+ui.qualityBtn.addEventListener('click', () => {
+  save.low = !save.low;
+  applyQuality();
+  writeSave();
+  paintSettings();
+});
+
+function setSound(on) {
+  save.sound = !!on;
+  sound.setMuted(!save.sound);
+  writeSave();
+  paintSettings();
+  if (mode === 'play') showWarn(save.sound ? 'SOUND ON' : 'SOUND OFF', 0.9);
+}
+
+function paintSettings() {
+  ui.soundBtn.textContent = save.sound ? 'ON' : 'OFF';
+  ui.soundBtn.classList.toggle('off', !save.sound);
+  ui.qualityBtn.textContent = save.low ? 'LOW' : 'HIGH';
+  ui.qualityBtn.classList.toggle('off', save.low);
+}
+
+// The start panel remembers the best score and the next mission to fly.
+function updateBestLine() {
+  const total = game ? game.mission.total : 6;
+  const next = Math.min(total, (save.mission | 0) + 1);
+  ui.bestLine.textContent = save.best ? `BEST SCORE ${save.best} · NEXT MISSION ${next}` : '';
+  ui.startBtn.textContent = save.mission > 0 ? `CONTINUE · MISSION ${next}` : 'START FLIGHT';
+  ui.freshBtn.classList.toggle('hidden', !(save.mission > 0));
+}
+
+const PLACES = { port: 'SOUTH HARBOUR', west: 'WEST CITY', airbase: 'AIRBASE', base: 'RADAR BASE', air: 'IN THE AIR' };
+
+// The card before a mission: the goal, the place and what you win.
+function showBrief() {
+  const m = game.mission;
+  const place = m.number === 1 ? 'OVER THE COAST' : (PLACES[m.where] || 'AHEAD');
+  ui.cardKicker.textContent = `MISSION ${m.number} OF ${m.total}`;
+  ui.cardTitle.textContent = m.text;
+  ui.cardHint.textContent = m.hint;
+  ui.cardRows.innerHTML =
+    `<div><span>GOAL</span><b>${m.need} TARGETS</b></div>` +
+    `<div><span>WHERE</span><b>${place}</b></div>` +
+    `<div><span>REWARD</span><b>+${m.reward ?? 0} SCORE</b></div>` +
+    `<div><span>WIN AMMO</span><b>+2 MSL · +6 FLR · +15 HULL</b></div>`;
+  ui.cardBtn.textContent = 'TAKE OFF';
+  cardAction = 'fly';
+  ui.banner.classList.remove('show');
+  bannerTimer = 0;
+  lastMission = m.number;
+  ui.card.classList.remove('hidden');
+  ui.touch.classList.add('hidden');
+  mode = 'brief';
+}
+
+// The medal card after a mission: score, time and the new ammo.
+function showMedal(info) {
+  ui.cardKicker.textContent = info.last ? 'ALL MISSIONS DONE' : `MISSION ${info.number} COMPLETE`;
+  ui.cardTitle.textContent = info.last ? 'YOU DID IT' : 'WELL DONE';
+  ui.cardHint.textContent = info.text;
+  const t = Math.round(info.time);
+  const time = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+  ui.cardRows.innerHTML =
+    `<div><span>REWARD</span><b>+${info.reward} SCORE</b></div>` +
+    `<div><span>TIME</span><b>${time}</b></div>` +
+    `<div><span>MISSIONS DONE</span><b>${info.done} / ${info.total}</b></div>` +
+    `<div><span>NEW AMMO</span><b>+2 MSL · +6 FLR · +15 HULL</b></div>`;
+  ui.cardBtn.textContent = info.last ? 'FREE FLIGHT' : 'NEXT MISSION';
+  cardAction = info.last ? 'finish' : 'next';
+  save.mission = info.last ? 0 : info.number;
+  save.best = Math.max(save.best, state.score);
+  writeSave();
+  ui.card.classList.remove('hidden');
+  ui.touch.classList.add('hidden');
+  mode = 'medal';
+}
+
+function cardGo() {
+  ui.card.classList.add('hidden');
+  if (cardAction === 'next') {
+    game.nextMission();
+    showBrief();
+    return;
+  }
+  mode = 'play';
+  lastMission = game.mission.number;
+  bannerTimer = 0;
+  ui.banner.classList.remove('show');
+  ui.touch.classList.toggle('hidden', !useTouchUI);
+}
+
+function togglePause(force) {
+  if (mode === 'paused') {
+    mode = 'play';
+    ui.pause.classList.add('hidden');
+    ui.touch.classList.toggle('hidden', !useTouchUI);
+    return;
+  }
+  if (mode !== 'play' || force === false) return;
+  mode = 'paused';
+  keys.clear();
+  touchIn.pitch = 0;
+  touchIn.roll = 0;
+  touchIn.fire = false;
+  touchIn.boost = false;
+  ui.lock.classList.remove('on');
+  ui.pause.classList.remove('hidden');
+  ui.touch.classList.add('hidden');
+  paintSettings();
+}
+
+function quitToMenu() {
+  mode = 'menu';
+  ui.pause.classList.add('hidden');
+  ui.card.classList.add('hidden');
+  ui.hud.classList.add('hidden');
+  ui.touch.classList.add('hidden');
+  ui.over.classList.add('hidden');
+  ui.start.classList.remove('hidden');
+  keys.clear();
+  resetJet();
+  updateBestLine();
+}
+
+function startGame(fromStart = false) {
+  if (fromStart) save.mission = 0;
   mode = 'play';
   state.health = 100;
   state.score = 0;
@@ -332,6 +521,7 @@ function startGame() {
   state.cannonCd = 0;
   state.missileCd = 0;
   state.speed = 215;
+  state.lock = 0;
   fx.shake = 0;
   fx.slow = 0;
   fx.slowScale = 1;
@@ -351,11 +541,21 @@ function startGame() {
   ui.start.classList.add('hidden');
   ui.over.classList.add('hidden');
   ui.hud.classList.remove('hidden');
-  ui.touch.classList.toggle('hidden', !useTouchUI);
   sound.start();
+  sound.setMuted(!save.sound);
+  paintSettings();
   lastMission = 0;
   bannerTimer = 0;
-  if (game) game.resetMissions();
+  if (game) {
+    game.resetMissions();
+    // pick up where the last visit stopped
+    const start = Math.min(game.mission.total - 1, save.mission | 0);
+    if (start > 0) game.setMission(start);
+    showBrief();
+  } else {
+    ui.touch.classList.toggle('hidden', !useTouchUI);
+    mode = 'play';
+  }
 }
 
 function endGame() {
@@ -365,6 +565,9 @@ function endGame() {
   ui.over.classList.remove('hidden');
   ui.hud.classList.add('hidden');
   ui.touch.classList.add('hidden');
+  ui.lock.classList.remove('on');
+  if (state.score > save.best) { save.best = state.score; writeSave(); }
+  updateBestLine();
 }
 
 function showWarn(text, seconds = 1.2) {
@@ -390,7 +593,18 @@ const game = createGame({
   airbase: world.airbase,
   base: world.base,
   sound,
+  onMissionComplete: (info) => showMedal(info),
+  radio: (text) => {
+    if (mode !== 'play' && mode !== 'brief') return;
+    ui.radioText.textContent = text;
+    ui.radio.classList.add('on');
+    radioTimer = 4;
+    sound.radio();
+  },
 });
+
+updateBestLine();
+paintSettings();
 
 // ------------------------------------------------------------------ camera
 const camGoal = new THREE.Vector3();
@@ -437,6 +651,20 @@ function updateHud(dt) {
     bannerTimer -= dt;
     if (bannerTimer <= 0) ui.banner.classList.remove('show');
   }
+  if (radioTimer > 0) {
+    radioTimer -= dt;
+    if (radioTimer <= 0) ui.radio.classList.remove('on');
+  }
+  // an enemy has a firing solution: the lock light blinks and beeps once
+  if (state.lock > 0) {
+    state.lock = Math.max(0, state.lock - dt);
+    if (!ui.lock.classList.contains('on')) {
+      ui.lock.classList.add('on');
+      sound.lock();
+    }
+  } else if (ui.lock.classList.contains('on')) {
+    ui.lock.classList.remove('on');
+  }
   if (hudTick < 0.08) return;
   hudTick = 0;
 
@@ -446,6 +674,7 @@ function updateHud(dt) {
   ui.score.textContent = String(state.score);
   ui.msl.textContent = String(state.missiles);
   if (ui.flares) ui.flares.textContent = String(state.flares);
+  if (ui.flareBtnCnt) ui.flareBtnCnt.textContent = String(state.flares);
   if (ui.flapl) ui.flapl.classList.toggle('on', state.flaps);
 
   const h = Math.max(0, state.health);
@@ -553,14 +782,15 @@ function tick() {
 
   if (mode === 'menu') {
     menuFlight(dt);
-  } else   if (mode === 'play') {
+  } else if (mode === 'play') {
     game.updateFlight(dt);
     updateHud(rawDt);
     res.adapt(rawDt);
-  } else {
+  } else if (mode === 'over') {
     // over: the camera holds still, the explosion plays out
     jet.group.position.y -= 40 * dt;
   }
+  // brief, medal and paused freeze the jet, but the world keeps moving
 
   if (mode !== 'over') game.emitExhaust(dt);
 
