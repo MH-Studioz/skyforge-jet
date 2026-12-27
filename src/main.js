@@ -3,6 +3,9 @@ import { createWorld, createSky, terrainHeight, SUN_DIR, CITY } from './world.js
 import { buildJet, ParticleField, makeDrone, makeMissile } from './jet.js';
 import { createGame } from './game.js';
 import { createPost } from './post.js';
+import { createPhysics } from './physics.js';
+import { createAdaptiveResolution } from './scale.js';
+import { createTouchInput } from './touch.js';
 
 // ---------------------------------------------------------------- renderer
 // Phones get a lower pixel cap and a resolution scaler that adapts to the
@@ -11,7 +14,6 @@ const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in win
 const isSmall = isTouch || window.innerWidth < 820;
 const useTouchUI = isSmall;
 const MAX_DPR = Math.min(window.devicePixelRatio || 1, isSmall ? 1.25 : 1.75);
-let renderScale = 1;
 
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -60,6 +62,22 @@ const particles = new ParticleField(scene, isSmall ? 3000 : 6000);
 particles.setViewportHeight(window.innerHeight * renderer.getPixelRatio());
 
 const post = createPost(renderer, scene, camera, { low: isSmall });
+const res = createAdaptiveResolution({ renderer, camera, post, particles, maxDpr: MAX_DPR });
+
+// Rapier rigid bodies for explosion debris. It loads in the background, so the
+// game starts at once and works even if the physics file does not arrive.
+let physics = null;
+const worldV = new THREE.Vector3();
+const splashV = new THREE.Vector3();
+createPhysics({
+  scene,
+  maxDebris: isSmall ? 24 : 48,
+  onSplash: (x, y, z) => particles.spawn(worldV.set(x, Math.max(y, 0), z), splashV.set(0, 26, 0), {
+    color: 0xdfefff, life: 0.6, size: 3.4, drag: 1.1, grow: 2.2,
+  }),
+}).then((p) => { physics = p; }).catch((err) => {
+  console.warn('[skyforge] Debris physics is off.', err);
+});
 
 // ------------------------------------------------------------------ state
 let mode = 'menu';           // menu | play | over
@@ -133,61 +151,7 @@ addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 
 // ----------------------------------------------------------- touch input
-const touchIn = { pitch: 0, roll: 0, fire: false, boost: false };
-
-{
-  const stick = document.getElementById('stick');
-  const knob = document.getElementById('knob');
-  const radius = () => stick.clientWidth * 0.42;
-
-  let stickId = null;
-  const moveStick = (e) => {
-    const r = stick.getBoundingClientRect();
-    let dx = e.clientX - (r.left + r.width / 2);
-    let dy = e.clientY - (r.top + r.height / 2);
-    const lim = radius();
-    const len = Math.hypot(dx, dy);
-    if (len > lim) { dx *= lim / len; dy *= lim / len; }
-    knob.style.transform = `translate(${dx}px, ${dy}px)`;
-    touchIn.roll = THREE.MathUtils.clamp(-dx / lim, -1, 1);
-    touchIn.pitch = THREE.MathUtils.clamp(-dy / lim, -1, 1);
-  };
-
-  stick.addEventListener('pointerdown', (e) => {
-    stickId = e.pointerId;
-    stick.setPointerCapture(e.pointerId);
-    moveStick(e);
-  });
-  stick.addEventListener('pointermove', (e) => {
-    if (e.pointerId === stickId) moveStick(e);
-  });
-  const releaseStick = (e) => {
-    if (e.pointerId !== stickId) return;
-    stickId = null;
-    knob.style.transform = '';
-    touchIn.roll = 0;
-    touchIn.pitch = 0;
-  };
-  stick.addEventListener('pointerup', releaseStick);
-  stick.addEventListener('pointercancel', releaseStick);
-
-  const bindHold = (id, on, off) => {
-    const el = document.getElementById(id);
-    const down = (e) => { e.preventDefault(); el.classList.add('on'); on(); };
-    const up = () => { el.classList.remove('on'); off(); };
-    el.addEventListener('pointerdown', down);
-    el.addEventListener('pointerup', up);
-    el.addEventListener('pointercancel', up);
-    el.addEventListener('pointerleave', up);
-  };
-  bindHold('btnFire', () => { touchIn.fire = true; }, () => { touchIn.fire = false; });
-  bindHold('btnBoost', () => { touchIn.boost = true; }, () => { touchIn.boost = false; });
-  bindHold('btnMsl', () => { game.fireMissile(); }, () => {});
-}
-
-document.addEventListener('touchmove', (e) => {
-  if (e.target === canvas) e.preventDefault();
-}, { passive: false });
+const touchIn = createTouchInput({ canvas, fireMissile: () => game.fireMissile() });
 
 // ------------------------------------------------------------------- HUD
 const ui = {
@@ -223,6 +187,7 @@ function startGame() {
   for (const d of drones) resetDrone(d, true);
   for (const m of missiles) { m.alive = false; m.mesh.visible = false; }
   particles.clear();
+  if (physics) physics.reset();
 
   ui.start.classList.add('hidden');
   ui.over.classList.add('hidden');
@@ -247,6 +212,7 @@ function showWarn(text, seconds = 1.2) {
 // ------------------------------------------------------------- simulation
 const game = createGame({
   jet, particles, drones, missiles, state, keys, touchIn, fx,
+  debris: (pos, scale) => { if (physics) physics.burst(pos, scale); },
   getElapsed: () => elapsed,
   getMode: () => mode,
   showWarn: (text, seconds) => showWarn(text, seconds),
@@ -297,37 +263,6 @@ function updateHud(dt) {
   ui.hullWrap.classList.toggle('low', h < 40);
 }
 
-// ------------------------------------------------- adaptive resolution
-// Watch the frame time. If frames get slow, draw fewer pixels; if there is
-// headroom, draw more. This keeps the game smooth on phones.
-let frameAcc = 0, frameCount = 0;
-
-function applySize() {
-  const dpr = MAX_DPR * renderScale;
-  renderer.setPixelRatio(dpr);
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  post.setPixelRatio(dpr);
-  post.setSize(window.innerWidth, window.innerHeight);
-  particles.setViewportHeight(window.innerHeight * dpr);
-}
-
-function adaptResolution(dt) {
-  frameAcc += dt;
-  frameCount++;
-  if (frameAcc < 1.2) return;
-  const avg = frameAcc / frameCount;
-  frameAcc = 0;
-  frameCount = 0;
-  let next = renderScale;
-  if (avg > 0.024) next = Math.max(0.6, renderScale - 0.1);
-  else if (avg < 0.0165) next = Math.min(1, renderScale + 0.05);
-  if (Math.abs(next - renderScale) < 0.01) return;
-  renderScale = next;
-  applySize();
-}
-
 // --------------------------------------------------------------- main loop
 const clock = new THREE.Clock();
 const sunScreen = new THREE.Vector2();
@@ -362,7 +297,7 @@ function tick() {
   } else if (mode === 'play') {
     game.updateFlight(dt);
     updateHud(dt);
-    adaptResolution(dt);
+    res.adapt(dt);
   } else {
     // over: the camera holds still, the explosion plays out
     jet.group.position.y -= 40 * dt;
@@ -373,6 +308,7 @@ function tick() {
   game.updateDrones(dt);
   game.updateMissiles(dt);
   particles.update(dt);
+  if (physics && mode !== 'menu') physics.update(dt);
   world.update(elapsed, camera);
   updateCamera(dt);
 
@@ -384,13 +320,12 @@ function tick() {
   post.render(sunScreen, sunVisible);
 }
 
-addEventListener('resize', () => {
-  // let a slow device settle at a smaller buffer after a rotation
-  renderScale = Math.max(renderScale, 0.85);
-  applySize();
-});
+addEventListener('resize', () => res.onResize());
 
 tick();
 
 // expose for quick console checks
-window.__skyforge = { scene, camera, renderer, state, jet, game };
+window.__skyforge = {
+  scene, camera, renderer, state, jet, game,
+  get physics() { return physics; },
+};
