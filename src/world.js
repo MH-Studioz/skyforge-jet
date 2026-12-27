@@ -4,6 +4,8 @@ import * as THREE from 'three';
 // Low sun behind the start view, so the coast and the city are front-lit.
 export const SUN_DIR = new THREE.Vector3(-0.52, 0.30, 0.80).normalize();
 export const CITY = { x: 3600, z: -2800, y: 120 };
+// A storm cell out at sea: stronger swell, whitecaps and a dark sky.
+export const STORM = { x: 5200, z: 4200 };
 
 // ------------------------------------------------------------------ noise
 function hash2(x, y) {
@@ -28,13 +30,46 @@ function rng(seed) {
   return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
 }
 
+// ------------------------------------------------------------ sea stacks
+// Tall rock spires that stand in the water along the coast. Each grid cell
+// holds at most one stack, so the function is stable and cheap to sample.
+function stackHeight(x, z) {
+  const CELL = 1150;
+  const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+  let best = 0;
+  for (let i = -1; i <= 1; i++) {
+    for (let j = -1; j <= 1; j++) {
+      const gx = cx + i, gz = cz + j;
+      const r1 = hash2(gx * 1.31 + 7.7, gz * 2.17 - 3.1);
+      if (r1 > 0.5) continue;
+      const px = (gx + 0.25 + hash2(gx * 3.1, gz * 1.7) * 0.5) * CELL;
+      const pz = (gz + 0.25 + hash2(gx * 1.9 + 4.0, gz * 5.3) * 0.5) * CELL;
+      const rad = Math.hypot(px, pz);
+      if (rad < 7900 || rad > 12300) continue;
+      const R = 95 + r1 * 210;
+      const d = Math.hypot(x - px, z - pz);
+      if (d >= R) continue;
+      const t = 1 - d / R;
+      const H = 70 + hash2(gx * 7.3, gz * 2.9) * 210;
+      // eroded profile: a tapering spire with rock ledges cut into the sides
+      const ledge = 0.84 + 0.16 * Math.sin(t * 16 + r1 * 23);
+      best = Math.max(best, H * Math.pow(t, 0.6) * ledge);
+    }
+  }
+  return best;
+}
+
 // --------------------------------------------------------- ridged terrain
 // Ridged fractal: 1 - |noise| turned into sharp mountain crests.
+// A domain warp bends the folds, a terrace step cuts cliffs, and sea stacks
+// rise from the water along the coast ring.
 export function terrainHeight(x, z) {
+  const wx = x + (vnoise(x * 0.0009 + 5.2, z * 0.0009 - 8.1) - 0.5) * 950;
+  const wz = z + (vnoise(x * 0.0009 - 3.7, z * 0.0009 + 2.6) - 0.5) * 950;
   const S = 0.00062;
   let amp = 1, freq = 1, sum = 0, norm = 0;
   for (let i = 0; i < 6; i++) {
-    const n = vnoise(x * S * freq + 31.7, z * S * freq - 12.3);
+    const n = vnoise(wx * S * freq + 31.7, wz * S * freq - 12.3);
     const ridge = 1 - Math.abs(n * 2 - 1);
     sum += Math.pow(ridge, 2.1) * amp;
     norm += amp;
@@ -46,7 +81,24 @@ export function terrainHeight(x, z) {
   const island = 1 - sstep(8000, 13800, Math.hypot(x, z));      // sea at the edges
   const flat = sstep(1500, 3000, Math.hypot(x - CITY.x, z - CITY.z)); // city plateau
   let y = (h - 0.38) * 1500 * island;
+
+  // cliffs: pull part of the slope toward flat rock shelves with steep faces
+  const cliffMask = sstep(0.42, 0.70, vnoise(wx * 0.0033 + 11.0, wz * 0.0033 - 4.0));
+  if (cliffMask > 0.001 && island > 0.05) {
+    const STEP = 150;
+    const q = y / STEP;
+    const f = q - Math.floor(q);
+    const terraced = (Math.floor(q) + Math.min(1, f / 0.32)) * STEP;
+    y += (terraced - y) * cliffMask * 0.72 * island;
+  }
+
   y = y * flat + CITY.y * (1 - flat);
+
+  // sea stacks near the coast
+  if (island > 0.02 && y < 260) {
+    const st = stackHeight(x, z);
+    if (st > 0) y = Math.max(y, st - 8);
+  }
   return Math.max(y, -500);
 }
 
@@ -63,6 +115,7 @@ uniform vec3 uSunDir;
 uniform vec3 uZenith;
 uniform vec3 uHorizon;
 uniform vec3 uSunColor;
+uniform vec3 uStormDir;
 varying vec3 vDir;
 void main() {
   vec3 d = normalize(vDir);
@@ -74,6 +127,9 @@ void main() {
   col += uSunColor * smoothstep(0.99935, 0.99975, sd) * 7.0; // disc
   float band = pow(1.0 - abs(d.y), 12.0);
   col = mix(col, uHorizon * 1.28, band * 0.55);       // haze at the horizon
+  // dark storm wall low on the horizon, toward the storm cell
+  float st = max(dot(normalize(vec3(d.x, 0.0, d.z) + 1e-5), uStormDir), 0.0);
+  col = mix(col, col * vec3(0.50, 0.56, 0.66), pow(st, 2.5) * 0.72 * smoothstep(-0.02, 0.42, d.y));
   gl_FragColor = vec4(col, 1.0);
 }`;
 
@@ -84,6 +140,7 @@ export function createSky(radius = 42000) {
       uZenith: { value: new THREE.Color(0x173a72) },
       uHorizon: { value: new THREE.Color(0xadc8e0) },
       uSunColor: { value: new THREE.Color(0xffe3b4) },
+      uStormDir: { value: new THREE.Vector3(STORM.x, 0, STORM.z).normalize() },
     },
     vertexShader: skyVert,
     fragmentShader: skyFrag,
@@ -112,10 +169,21 @@ uniform vec3 uSunColor;
 uniform vec3 uSkyColor;
 uniform vec3 uDeep;
 uniform vec3 uHorizon;
+uniform vec2 uStorm;
+uniform sampler2D uCoast;
 varying vec3 vWorldPos;
 
+float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise2(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+             mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+
 // Wave spectrum: a sum of directional waves. Returns the surface slope.
-vec2 waveGrad(vec2 p, float t) {
+// The amplitudes grow with the swell factor, which is high near the storm.
+vec2 waveGrad(vec2 p, float t, float swell) {
   vec2 g = vec2(0.0);
   vec2 d; float f, s, a;
 
@@ -129,20 +197,52 @@ vec2 waveGrad(vec2 p, float t) {
   g += d * cos(dot(p, d) * f + t * s + 5.2) * f * a;
   d = normalize(vec2( 0.8, -0.6)); f = 0.4200; s = 4.40; a = 0.045;
   g += d * cos(dot(p, d) * f + t * s + 2.4) * f * a;
-  return g;
+  return g * swell;
+}
+
+// Whirlpool: spiral slope that pulls the surface around a center.
+vec2 whirl(vec2 p, float t, vec2 c, float R) {
+  vec2 d = p - c;
+  float r = length(d);
+  if (r > R) return vec2(0.0);
+  float k = 1.0 - r / R;
+  k *= k;
+  vec2 tang = vec2(-d.y, d.x) / max(r, 1.0);
+  float ph = atan(d.y, d.x) * 3.0 + r * 0.03 - t * 1.7;
+  return (tang * sin(ph) * 1.5 - (d / max(r, 1.0)) * 0.7) * k;
+}
+
+// Ship wake: a foam trail that spreads into a V behind a moving boat.
+float wake(vec2 p, float t, vec2 start, vec2 dir, float speed, float span) {
+  vec2 perp = vec2(-dir.y, dir.x);
+  vec2 q = p - start;
+  float behind = mod(dot(q, dir) - t * speed, span);
+  float side = dot(q, perp);
+  float spread = 9.0 + behind * 0.17;
+  float core = (1.0 - smoothstep(spread * 0.25, spread, abs(side))) * exp(-behind / 300.0);
+  float arm = (1.0 - smoothstep(6.0, 18.0, abs(abs(side) - spread))) * exp(-behind / 230.0) * 0.75;
+  float n = vnoise2(p * 0.035 + t * 0.5);
+  return (core * (0.5 + n * 0.7) + arm * (0.35 + n * 0.6)) * smoothstep(0.0, 24.0, behind);
 }
 
 void main() {
   vec2 p = vWorldPos.xz;
-  vec2 grad = waveGrad(p, uTime);
+  vec2 ds = p - uStorm;
+  float swell = 1.0 + 2.8 * exp(-dot(ds, ds) / (2.0 * 3300.0 * 3300.0));
+
+  vec2 grad = waveGrad(p, uTime, swell);
+  grad += whirl(p, uTime, vec2(3800.0, 5600.0), 420.0);
+  grad += whirl(p, uTime, vec2(-5600.0, -3200.0), 340.0);
   vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
 
   vec3 V = normalize(cameraPosition - vWorldPos);
   vec3 R = reflect(-V, N);
   float fres = pow(1.0 - max(dot(N, V), 0.0), 5.0);
 
+  // the storm cell darkens the water under it
+  vec3 deep = mix(uDeep, uDeep * vec3(0.45, 0.52, 0.60), clamp((swell - 1.0) * 0.45, 0.0, 0.8));
   vec3 skyRefl = mix(uHorizon, uSkyColor, clamp(R.y * 1.4, 0.0, 1.0));
-  vec3 col = mix(uDeep, skyRefl, clamp(0.05 + fres * 0.95, 0.0, 1.0));
+  vec3 col = mix(deep, skyRefl, clamp(0.05 + fres * 0.95, 0.0, 1.0));
 
   float spec = pow(max(dot(R, uSunDir), 0.0), 140.0);
   col += uSunColor * spec * 6.0;
@@ -151,11 +251,60 @@ void main() {
   float glint = pow(max(dot(N, normalize(uSunDir + V)), 0.0), 400.0);
   col += uSunColor * glint * 2.0;
 
+  // ---- foam: coast line, ship wakes, storm whitecaps
+  float ang = atan(p.y, p.x) / 6.2831853 + 0.5;
+  vec2 cc = texture2D(uCoast, vec2(ang, 0.5)).rg;
+  float shore = (cc.r * 65280.0 + cc.g * 255.0) / 65535.0 * 15000.0;
+  float off = length(p) - shore;
+  float n = vnoise2(p * 0.012 + uTime * 0.30) * 0.6 + vnoise2(p * 0.045 - uTime * 0.45) * 0.4;
+  float wash = smoothstep(0.0, 50.0, off) * (1.0 - smoothstep(70.0, 330.0, off));
+  float lines = smoothstep(0.35, 0.85, sin(off * 0.042 - uTime * 1.35 + n * 5.0) * 0.5 + n * 0.75);
+  float foam = wash * lines;
+
+  float w = 0.0;
+  w += wake(p, uTime, vec2(1800.0, 5400.0), normalize(vec2(1.0, 0.18)), 9.0, 26000.0);
+  w += wake(p, uTime, vec2(-6200.0, 2600.0), normalize(vec2(0.6, -1.0)), 7.0, 28000.0);
+  w += wake(p, uTime, vec2(5200.0, 7600.0), normalize(vec2(-1.0, 0.12)), 11.0, 32000.0);
+  foam += clamp(w, 0.0, 1.0) * 0.95;
+
+  float cap = smoothstep(0.35, 0.95, swell - 1.0) * smoothstep(0.58, 0.86, n);
+  foam += cap * 0.85;
+
+  foam = clamp(foam, 0.0, 1.0);
+  col = mix(col, vec3(0.84, 0.91, 0.96), foam * 0.85);
+
   float dist = length(cameraPosition - vWorldPos);
   col = mix(col, uHorizon, smoothstep(9000.0, 30000.0, dist) * 0.85);
 
   gl_FragColor = vec4(col, 1.0);
 }`;
+
+// Shore line per compass angle, packed as 16-bit radius into R,G bytes.
+let coastTex = null;
+function getCoastTexture() {
+  if (coastTex) return coastTex;
+  const N = 256;
+  const data = new Uint8Array(N * 4);
+  for (let i = 0; i < N; i++) {
+    const a = (i / N - 0.5) * Math.PI * 2;
+    const dx = Math.cos(a), dz = Math.sin(a);
+    let r = 15000;
+    for (; r > 4000; r -= 70) {
+      if (terrainHeight(dx * r, dz * r) > 1) break;
+    }
+    const v = Math.round(Math.max(0, Math.min(1, r / 15000)) * 65535);
+    data[i * 4] = v >> 8;
+    data[i * 4 + 1] = v & 255;
+    data[i * 4 + 3] = 255;
+  }
+  const t = new THREE.DataTexture(data, N, 1, THREE.RGBAFormat);
+  t.wrapS = THREE.RepeatWrapping;
+  t.magFilter = THREE.NearestFilter;
+  t.minFilter = THREE.NearestFilter;
+  t.needsUpdate = true;
+  coastTex = t;
+  return t;
+}
 
 function createOcean(low) {
   const geo = new THREE.PlaneGeometry(56000, 56000, low ? 1 : 48, low ? 1 : 48);
@@ -168,6 +317,8 @@ function createOcean(low) {
       uSkyColor: { value: new THREE.Color(0x173a72) },
       uDeep: { value: new THREE.Color(0x03121f) },
       uHorizon: { value: new THREE.Color(0xa2c2de) },
+      uStorm: { value: new THREE.Vector2(STORM.x, STORM.z) },
+      uCoast: { value: getCoastTexture() },
     },
     vertexShader: oceanVert,
     fragmentShader: oceanFrag,
@@ -221,6 +372,9 @@ function createTerrain(low) {
 }
 
 // -------------------------------------------------------------- foliage
+// Trees that bend away from the jet when it passes low over them.
+const BEND_RADIUS = 420;
+
 function createFoliage(low) {
   const rand = rng(7);
   const COUNT = low ? 1200 : 2600;
@@ -233,9 +387,13 @@ function createFoliage(low) {
 
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
+  const qy = new THREE.Quaternion();
   const p = new THREE.Vector3();
   const s = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0);
+  const away = new THREE.Vector3();
+  const axis = new THREE.Vector3();
+  const trees = [];
 
   let n = 0, guard = 0;
   while (n < COUNT && guard < COUNT * 14) {
@@ -248,17 +406,64 @@ function createFoliage(low) {
     if (Math.hypot(x - CITY.x, z - CITY.z) < 1900) continue;
 
     const h = 24 + rand() * 34;
+    const rot = rand() * Math.PI * 2;
     p.set(x, y - 2, z);
-    q.setFromAxisAngle(up, rand() * Math.PI * 2);
+    qy.setFromAxisAngle(up, rot);
+    q.copy(qy);
     s.set(h * 0.30, h, h * 0.30);
     m.compose(p, q, s);
     mesh.setMatrixAt(n, m);
+    trees.push({ x, y, z, h, rot, bent: false });
     n++;
   }
   mesh.count = n;
   mesh.instanceMatrix.needsUpdate = true;
   mesh.frustumCulled = false;
-  return mesh;
+
+  function update(jetPos) {
+    let dirty = false;
+    for (let i = 0; i < trees.length; i++) {
+      const t = trees[i];
+      let bend = 0;
+      if (jetPos) {
+        const dx = t.x - jetPos.x, dz = t.z - jetPos.z;
+        const d2 = dx * dx + dz * dz;
+        const dy = jetPos.y - t.y;
+        if (d2 < BEND_RADIUS * BEND_RADIUS && dy < 320) {
+          const d = Math.sqrt(d2) || 1;
+          const fall = 1 - d / BEND_RADIUS;
+          const low = 1 - Math.min(1, Math.max(0, (dy - 60) / 260));
+          bend = 0.85 * fall * fall * low;
+          away.set(dx / d, 0, dz / d);
+        }
+      }
+      if (bend < 0.01) {
+        if (t.bent) {
+          qy.setFromAxisAngle(up, t.rot);
+          p.set(t.x, t.y - 2, t.z);
+          s.set(t.h * 0.30, t.h, t.h * 0.30);
+          m.compose(p, qy, s);
+          mesh.setMatrixAt(i, m);
+          t.bent = false;
+          dirty = true;
+        }
+        continue;
+      }
+      axis.crossVectors(up, away).normalize();
+      q.setFromAxisAngle(axis, bend);
+      qy.setFromAxisAngle(up, t.rot);
+      q.multiply(qy);
+      p.set(t.x, t.y - 2, t.z);
+      s.set(t.h * 0.30, t.h * (1 - bend * 0.18), t.h * 0.30);
+      m.compose(p, q, s);
+      mesh.setMatrixAt(i, m);
+      t.bent = true;
+      dirty = true;
+    }
+    if (dirty) mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  return { mesh, update };
 }
 
 // ----------------------------------------------------------------- city
@@ -280,6 +485,52 @@ function windowTexture() {
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
+}
+
+// Red beacons on the tallest towers, blinking out of step.
+function makeBeacons(tops) {
+  const n = tops.length;
+  const positions = new Float32Array(n * 3);
+  const phases = new Float32Array(n);
+  tops.forEach((t, i) => {
+    positions[i * 3] = t.x;
+    positions[i * 3 + 1] = t.y;
+    positions[i * 3 + 2] = t.z;
+    phases[i] = (i * 0.37) % 1;
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uScale: { value: 900 } },
+    vertexShader: `
+      attribute float aPhase;
+      uniform float uTime;
+      uniform float uScale;
+      varying float vOn;
+      void main() {
+        float ph = fract(uTime * 0.55 + aPhase);
+        vOn = 1.0 - smoothstep(0.0, 0.22, abs(ph - 0.5));
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp((14.0 + vOn * 26.0) * uScale / max(-mv.z, 1.0), 2.0, 64.0);
+      }`,
+    fragmentShader: `
+      varying float vOn;
+      void main() {
+        float r = length(gl_PointCoord - 0.5) * 2.0;
+        if (r > 1.0) discard;
+        float a = pow(1.0 - r, 2.0) * (0.25 + vOn * 0.95);
+        gl_FragColor = vec4(vec3(1.0, 0.22, 0.14) * (1.0 + vOn * 2.2), a);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    fog: false,
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  return { points: pts, material: mat };
 }
 
 function createCity() {
@@ -319,15 +570,22 @@ function createCity() {
   const q = new THREE.Quaternion();
   const p = new THREE.Vector3();
   const s = new THREE.Vector3();
+  const tops = [];
   blocks.forEach((b, i) => {
     p.set(b.x, CITY.y - 8, b.z);
     s.set(b.w, b.h, b.d);
     m.compose(p, q, s);
     mesh.setMatrixAt(i, m);
+    if (b.h > 250) tops.push({ x: b.x, y: CITY.y - 8 + b.h + 7, z: b.z });
   });
   mesh.instanceMatrix.needsUpdate = true;
   mesh.frustumCulled = false;
-  return mesh;
+
+  const group = new THREE.Group();
+  group.add(mesh);
+  const beacons = makeBeacons(tops);
+  group.add(beacons.points);
+  return { group, beacons };
 }
 
 // --------------------------------------------------------------- clouds
@@ -346,6 +604,7 @@ void main() {
 const cloudFrag = `
 uniform vec3 uLit;
 uniform vec3 uShadow;
+uniform float uOpacity;
 varying float vShade;
 float h21(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
 float n2(vec2 p) {
@@ -360,7 +619,7 @@ void main() {
   if (d > 1.0) discard;
   float n = n2(uv * 5.5 + vShade * 13.0);
   float a = smoothstep(1.0, 0.15, d) * (0.30 + n * 0.80);
-  a *= 0.42;
+  a *= 0.42 * uOpacity;
   vec3 col = mix(uShadow, uLit, clamp(vShade * 0.75 + n * 0.35, 0.0, 1.0));
   gl_FragColor = vec4(col, a);
 }`;
@@ -401,6 +660,7 @@ function createClouds(low) {
       uLit: { value: new THREE.Color(0xfff2df) },
       uShadow: { value: new THREE.Color(0x7d94ad) },
       uHeight: { value: 0 },
+      uOpacity: { value: 1 },
     },
     vertexShader: cloudVert,
     fragmentShader: cloudFrag,
@@ -409,6 +669,55 @@ function createClouds(low) {
     fog: false,
   });
 
+  const points = new THREE.Points(geo, mat);
+  points.frustumCulled = false;
+  return points;
+}
+
+// ------------------------------------------------------- coastal haze
+// Low, wide puffs of sea mist that hug the coast, plus a valley haze layer.
+function createHaze(low) {
+  const rand = rng(13);
+  const COUNT = low ? 200 : 460;
+  const positions = new Float32Array(COUNT * 3);
+  const sizes = new Float32Array(COUNT);
+  const shades = new Float32Array(COUNT);
+
+  let n = 0, guard = 0;
+  while (n < COUNT && guard < COUNT * 12) {
+    guard++;
+    const a = rand() * Math.PI * 2;
+    const r = 8000 + rand() * 4200;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const y = terrainHeight(x, z);
+    if (y > 160) continue;
+    positions[n * 3] = x;
+    positions[n * 3 + 1] = Math.max(y, 0) + 15 + rand() * 140;
+    positions[n * 3 + 2] = z;
+    sizes[n] = 420 + rand() * 620;
+    shades[n] = 0.35 + rand() * 0.5;
+    n++;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+  geo.setAttribute('aShade', new THREE.BufferAttribute(shades, 1));
+  geo.setDrawRange(0, n);
+
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uLit: { value: new THREE.Color(0xf3f6f8) },
+      uShadow: { value: new THREE.Color(0xbfd0dc) },
+      uHeight: { value: 0 },
+      uOpacity: { value: 0.62 },
+    },
+    vertexShader: cloudVert,
+    fragmentShader: cloudFrag,
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+  });
   const points = new THREE.Points(geo, mat);
   points.frustumCulled = false;
   return points;
@@ -423,17 +732,25 @@ export function createWorld(scene, opts = {}) {
   const foliage = createFoliage(low);
   const city = createCity();
   const clouds = createClouds(low);
+  const haze = createHaze(low);
 
-  scene.add(sky, ocean, terrain, foliage, city, clouds);
+  scene.add(sky, ocean, terrain, foliage.mesh, city.group, clouds, haze);
   scene.fog = new THREE.FogExp2(0xb3cbe0, 0.000032);
+  const fogBase = 0.000032;
 
   return {
     terrainHeight,
     weather: () => 0,
-    update(elapsed, camera) {
+    update(elapsed, camera, jetPos) {
       sky.position.copy(camera.position);
       ocean.material.uniforms.uTime.value = elapsed;
       clouds.material.uniforms.uHeight.value = elapsed;
+      haze.material.uniforms.uHeight.value = elapsed;
+      city.beacons.material.uniforms.uTime.value = elapsed;
+      // ground haze thickens when you fly low
+      const lowAir = 1 - sstep(150, 1600, camera.position.y);
+      scene.fog.density = fogBase + 0.000042 * lowAir;
+      foliage.update(jetPos);
     },
   };
 }
