@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { terrainHeight } from './world.js?v=20';
-import { glowSprite } from './jet.js?v=20';
+import { terrainHeight } from './world.js?v=21';
+import { glowSprite } from './jet.js?v=21';
 
 // Flight model, weapons and targets. Everything shared with the main loop
 // comes in through `env`, so this module owns no global state.
@@ -89,7 +89,17 @@ export function createGame(env) {
   }
 
   // ------------------------------------------------------------- missions
-  // A chain of clear goals. Each one pays score, ammo and some hull back.
+  // Radio: short text calls, with a squelch from the sound module. A cooldown
+  // stops the same line from filling the screen.
+  let radioCd = 0;
+  function radio(text, force = false) {
+    if (!env.radio) return;
+    if (!force && radioCd > 0) return;
+    radioCd = force ? 1.5 : 4;
+    env.radio(text);
+  }
+
+  const mission = { index: 0, progress: 0, base: 0, done: 0, ended: false, startedAt: 0 };
   const MISSIONS = [
     { kind: 'drones', need: 3, text: 'SHOOT DOWN 3 DRONES', hint: 'Drones circle the coast near your start.', reward: 300 },
     { kind: 'port', need: 8, text: 'HIT 8 TARGETS AT THE HARBOUR', hint: 'Containers, cranes and ships. Fly to the marker.', reward: 400, where: 'port' },
@@ -98,7 +108,6 @@ export function createGame(env) {
     { kind: 'airbase', need: 5, text: 'WRECK THE AIRBASE: 5 TARGETS', hint: 'Parked jets, hangars and fuel tanks.', reward: 600, where: 'airbase' },
     { kind: 'base', need: 6, text: 'DESTROY THE RADAR BASE: 6 TARGETS', hint: 'Radar, launchers and tanks.', reward: 800, where: 'base' },
   ];
-  const mission = { index: 0, progress: 0, base: 0, done: 0 };
 
   // Live kill count for a site, so one blast can move the goal by several.
   function siteKills(kind) {
@@ -113,25 +122,54 @@ export function createGame(env) {
   function beginMission() {
     const m = MISSIONS[mission.index % MISSIONS.length];
     mission.progress = 0;
+    mission.ended = false;
     mission.base = siteKills(m.kind);
     if (m.kind in seen) seen[m.kind] = mission.base;
+    mission.startedAt = env.getElapsed();
     if (env.onMission) env.onMission(m, mission.index + 1);
   }
 
+  // The host shows a card and calls this when the player is ready, so a new
+  // goal never starts while the medal for the last one is still on screen.
+  function nextMission() {
+    mission.index++;
+    beginMission();
+  }
+
+  function setMission(i) {
+    const n = MISSIONS.length;
+    mission.index = Math.max(0, Math.min(n - 1, Math.round(i) || 0));
+    mission.done = Math.min(mission.done, mission.index);
+    beginMission();
+  }
+
   function completeMission() {
+    if (mission.ended) return;
     const m = MISSIONS[mission.index % MISSIONS.length];
+    mission.ended = true;
     state.score += m.reward;
     mission.done++;
     state.missiles = Math.min(12, state.missiles + 2);
     state.flares = Math.min(30, state.flares + 6);
     state.health = Math.min(100, state.health + 15);
     if (env.sound) env.sound.success();
-    env.showWarn(`MISSION COMPLETE +${m.reward}`, 2.2);
-    mission.index++;
-    beginMission();
+    radio('Mission complete. Good work.', true);
+    const info = {
+      text: m.text,
+      hint: m.hint,
+      reward: m.reward,
+      number: mission.index + 1,
+      total: MISSIONS.length,
+      done: mission.done,
+      time: Math.max(0, env.getElapsed() - mission.startedAt),
+      last: mission.index + 1 >= MISSIONS.length,
+    };
+    if (env.onMissionComplete) env.onMissionComplete(info);
+    else nextMission();
   }
 
   function addProgress(kind, amount = 1) {
+    if (mission.ended) return;
     const m = MISSIONS[mission.index % MISSIONS.length];
     if (!m || m.kind !== kind) return;
     mission.progress += amount;
@@ -139,6 +177,7 @@ export function createGame(env) {
   }
 
   function updateMissions() {
+    if (mission.ended) return;
     const m = MISSIONS[mission.index % MISSIONS.length];
     if (!m || !(m.kind in seen)) return;
     const now = siteKills(m.kind);
@@ -268,7 +307,9 @@ export function createGame(env) {
             });
           }
           state.health -= 3;
+          state.lock = 2.2;
           if (env.sound) env.sound.enemyShot();
+          radio('Enemy fire. Break now.', true);
           env.fx.shake = Math.min(1, env.fx.shake + 0.22);
           spawnBurst(playerPos, 6, 0xffd8a8, 40, 1.8);
           if (state.health <= 0) {
@@ -286,6 +327,7 @@ export function createGame(env) {
         tmpV.copy(pos).sub(playerPos);
         if (dist < 1200 && tmpV.normalize().dot(fwd) < -0.4) {
           env.showWarn('ENEMY ON YOUR SIX', 1.0);
+          radio('Enemy on your six.', true);
           enemyWarnCd = 4;
         }
       }
@@ -339,6 +381,7 @@ export function createGame(env) {
     if (state.flares <= 0) { env.showWarn('NO FLARES', 0.9); return; }
     state.flares = Math.max(0, state.flares - 4);
     if (env.sound) env.sound.flare();
+    radio('Flares out.', true);
     jetForward();
     const rightV = new THREE.Vector3(1, 0, 0).applyQuaternion(jet.group.quaternion);
     for (let i = 0; i < 4; i++) {
@@ -440,6 +483,7 @@ export function createGame(env) {
     state.missileCd = 0.7;
     state.missiles--;
     if (env.sound) env.sound.missile();
+    radio('Fox two. Missile away.', true);
     jetForward();
     m.alive = true;
     m.life = 9;
@@ -464,8 +508,15 @@ export function createGame(env) {
     }
   }
 
+  let hullWarnCd = 0;
   function updateFlight(dt) {
     const clamp1 = (v) => Math.max(-1, Math.min(1, v));
+    if (radioCd > 0) radioCd -= dt;
+    if (hullWarnCd > 0) hullWarnCd -= dt;
+    if (state.health > 0 && state.health < 40 && hullWarnCd <= 0) {
+      hullWarnCd = 14;
+      radio('Hull is low. Fly carefully.', true);
+    }
     const pitchIn = clamp1(((held('KeyW', 'ArrowUp') ? 1 : 0) - (held('KeyS', 'ArrowDown') ? 1 : 0)) + touchIn.pitch);
     const rollIn = clamp1(((held('KeyA', 'ArrowLeft') ? 1 : 0) - (held('KeyD', 'ArrowRight') ? 1 : 0)) + touchIn.roll);
     const yawIn = (held('KeyQ') ? 1 : 0) - (held('KeyE') ? 1 : 0);
@@ -655,7 +706,7 @@ export function createGame(env) {
   return {
     explode, fireCannon, fireMissile, updateFlight, emitExhaust,
     updateDrones, updateMissiles, updateFlares, updateFx, updateEnemies,
-    updateMissions, resetMissions, objectivePos,
+    updateMissions, resetMissions, objectivePos, nextMission, setMission,
     toggleFlaps, launchFlares,
     get flares() { return flares; },
     get mission() {
@@ -664,6 +715,7 @@ export function createGame(env) {
         text: m.text,
         hint: m.hint,
         need: m.need,
+        reward: m.reward,
         progress: Math.min(mission.progress, m.need),
         number: mission.index + 1,
         total: MISSIONS.length,
