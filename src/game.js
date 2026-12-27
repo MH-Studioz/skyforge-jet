@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { terrainHeight } from './world.js?v=3';
+import { terrainHeight } from './world.js?v=4';
 
 // Flight model, weapons and targets. Everything shared with the main loop
 // comes in through `env`, so this module owns no global state.
