@@ -6,7 +6,7 @@ import { terrainHeight } from './world.js';
 //
 // env: { jet, particles, drones, missiles, state, keys, touchIn,
 //        getElapsed, getMode, fx: { shake, throttle },
-//        showWarn, endGame, resetDrone }
+//        showWarn, endGame, resetDrone, debris }
 export function createGame(env) {
   const { jet, particles, drones, missiles, state, touchIn } = env;
   const held = (...codes) => codes.some((c) => env.keys.has(c));
@@ -42,6 +42,7 @@ export function createGame(env) {
     spawnBurst(pos, 46, 0xffb45a, 90 * scale, 4.2 * scale);
     spawnBurst(pos, 26, 0xffffff, 55 * scale, 3.0 * scale);
     spawnBurst(pos, 40, 0x3a3a3a, 26 * scale, 7.5 * scale);
+    if (env.debris) env.debris(pos, scale);
     env.fx.shake = Math.min(1, env.fx.shake + 0.35 * scale);
   }
 
