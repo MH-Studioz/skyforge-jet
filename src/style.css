@@ -45,8 +45,15 @@ html, body {
   opacity: 1;
 }
 
-/* mission block under the flight stats */
-.mission { margin-top: 14px; width: 236px; }
+/* mission block: its own card at the top centre, clear of the stats */
+.mission {
+  position: fixed; left: 50%; top: 18px; transform: translateX(-50%);
+  width: min(420px, 46vw); text-align: center;
+  padding: 10px 16px 11px;
+  background: rgba(5, 11, 18, 0.52);
+  border: 1px solid rgba(120, 210, 255, 0.18);
+  display: flow-root;
+}
 .mlbl { font-size: 8px; letter-spacing: 0.24em; color: #6fd0ff; opacity: 0.6; }
 #missionText {
   font-size: 11px; letter-spacing: 0.12em; line-height: 1.35;
@@ -144,14 +151,16 @@ html, body {
 }
 .radio b { font-size: 11px; letter-spacing: 0.1em; font-weight: 500; color: #d8fff0; }
 
-/* pause button in the top right corner */
-#pauseBtn {
-  pointer-events: auto; width: 34px; height: 26px; padding: 0;
-  font-size: 10px; letter-spacing: 0.1em; margin-bottom: 10px;
+/* photo and pause buttons in the top right corner */
+#pauseBtn, #photoBtn {
+  pointer-events: auto; width: 34px; height: 28px; padding: 0;
+  font-size: 11px; letter-spacing: 0.1em; margin: 0 0 8px 6px;
   background: rgba(12,32,48,0.6); color: #cfeeff;
   border: 1px solid rgba(120,210,255,0.35); box-shadow: none;
+  transform: none;
 }
-#pauseBtn:hover { background: rgba(80,200,255,0.35); }
+#pauseBtn:hover, #photoBtn:hover { background: rgba(80,200,255,0.35); box-shadow: none; transform: none; }
+#pauseBtn:active, #photoBtn:active { transform: translateY(1px); }
 
 /* flare count on the touch button */
 .cnt {
@@ -239,6 +248,16 @@ button.ghost:hover { color: #dff2ff; border-color: rgba(120,210,255,0.7); box-sh
 
 .best { font-size: 9.5px; letter-spacing: 0.22em; color: #ffcf8a; margin: 4px 0 16px; opacity: 0.9; }
 
+.mListLbl { font-size: 8.5px; letter-spacing: 0.26em; color: #6fd0ff; opacity: 0.75; margin: 4px 0 8px; text-align: left; }
+.mListLbl b { color: #ffcf8a; }
+.mList { display: grid; gap: 3px; margin-bottom: 18px; text-align: left; max-height: 34vh; overflow-y: auto; }
+.mRow { display: flex; gap: 10px; font-size: 9px; letter-spacing: 0.08em; line-height: 1.5; color: #7f9db2; }
+.mRow b { color: #5f84a0; min-width: 12px; }
+.mRow.done { color: #8fb0c6; }
+.mRow.done b { color: #6fe0a8; }
+.mRow.on { color: #fff3d6; font-weight: 600; }
+.mRow.on b { color: #ffcf8a; }
+#pause .panel { max-height: 90vh; overflow-y: auto; }
 .setRows { display: grid; gap: 10px; margin: 4px 0 20px; }
 .setRow { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .setRow span { font-size: 9px; letter-spacing: 0.28em; color: #7fa8c0; }
@@ -301,13 +320,20 @@ button.tog.off { color: #9fc4dc; background: rgba(12,32,48,0.7); border: 1px sol
   .hud-tl { left: 16px; top: calc(14px + env(safe-area-inset-top)); }
   .hud-tr { right: 16px; top: calc(12px + env(safe-area-inset-top)); }
   #score { font-size: 24px; }
+  .mission {
+    left: 12px; right: 12px; top: calc(96px + env(safe-area-inset-top));
+    width: auto; transform: none; padding: 8px 10px 9px;
+  }
+  #waypoint { margin-top: 4px; }
+  .mList { max-height: 26vh; }
   .radio { bottom: calc(214px + env(safe-area-inset-bottom)); max-width: 90vw; }
   .radio b { font-size: 10px; }
   .lock { top: 58%; font-size: 9.5px; }
   #pauseBtn { width: 30px; height: 24px; }
   .stat b { font-size: 18px; }
   .hud-bl { left: 16px; bottom: calc(166px + env(safe-area-inset-bottom)); width: 150px; }
-  .mission { width: 190px; margin-top: 10px; }
+  .mission { width: auto; margin-top: 0; }
+  .warn { top: 34%; font-size: 10.5px; }
   #missionText { font-size: 10px; }
   #bannerText { font-size: 16px; }
   .brow { font-size: 10.5px; line-height: 1.5; }
