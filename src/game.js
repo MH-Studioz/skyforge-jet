@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { terrainHeight } from './world.js?v=21';
 import { glowSprite } from './jet.js?v=21';
+import { createBoom } from './boom.js?v=27';
 
 // Flight model, weapons and targets. Everything shared with the main loop
 // comes in through `env`, so this module owns no global state.
@@ -23,14 +24,15 @@ export function createGame(env) {
   const localUp = new THREE.Vector3();
   const upv = new THREE.Vector3(0, 1, 0);
   const flares = [];
-  const shocks = [];
   const hitPos = new THREE.Vector3();
+
+  const boom = env.scene ? createBoom(env.scene) : null;
 
   function jetForward() {
     return fwd.set(0, 0, -1).applyQuaternion(jet.group.quaternion);
   }
 
-  function spawnBurst(pos, count, color, speed, size) {
+  function spawnBurst(pos, count, color, speed, size, gravity = 0) {
     for (let i = 0; i < count; i++) {
       tmpV.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5)
         .normalize()
@@ -41,26 +43,25 @@ export function createGame(env) {
         size: size * (0.6 + Math.random() * 0.9),
         drag: 1.4,
         grow: 0.8,
+        gravity,
       });
     }
   }
 
   function explode(pos, scale = 1) {
-    // fireball, white core, sparks and slow dust
-    spawnBurst(pos, 46, 0xffb45a, 90 * scale, 4.2 * scale);
-    spawnBurst(pos, 26, 0xffffff, 55 * scale, 3.0 * scale);
-    spawnBurst(pos, 40, 0x3a3a3a, 26 * scale, 7.5 * scale);
-    spawnBurst(pos, 30, 0xfff4c6, 190 * scale, 1.5 * scale);
-    spawnBurst(pos, 34, 0x6b6257, 40 * scale, 9 * scale);
-    if (env.debris) env.debris(pos, scale);
+    // a white flash, three fireballs, a shockwave ring and dark smoke
+    if (boom) boom.burst(pos, scale);
 
-    // an expanding shockwave that washes out and dies
-    if (env.scene) {
-      const ring = glowSprite(0xffe9c2, 8 * scale);
-      ring.position.copy(pos);
-      env.scene.add(ring);
-      shocks.push({ sprite: ring, t: 0, scale });
+    // sparks fly out fast and fall back down, fire chunks drift and cool
+    spawnBurst(pos, 40, 0xfff3cf, 210 * scale, 1.7, 90);
+    spawnBurst(pos, 34, 0xffb45a, 95 * scale, 6.0 * scale, 24);
+    spawnBurst(pos, 20, 0xff7a26, 55 * scale, 10 * scale, 8);
+    // black smoke and light dust, in the normal-blended layer
+    if (boom) {
+      boom.smokeAt(pos, 30, 46 * scale, 14 * scale, 3.0);
+      boom.smokeAt(pos, 10, 30, 9 * scale, 2.0, 0x8f877a);
     }
+    if (env.debris) env.debris(pos, scale);
 
     // the blast reaches a city, the port or a base
     const hitSites = [...cities];
@@ -73,9 +74,11 @@ export function createGame(env) {
         hitPos.set(h.x, h.y, h.z);
         spawnBurst(hitPos, 18, 0xffc070, 60 * scale, 3.2 * scale);
         spawnBurst(hitPos, 12, 0xfff0c8, 130, 1.6);
+        if (boom) boom.smokeAt(hitPos, 8, 26, 8 * scale, 2.4);
         if (h.collapse) {
           hitPos.y += 14;
-          spawnBurst(hitPos, 30, 0x8a8175, 46, 6.5);
+          spawnBurst(hitPos, 14, 0xffb45a, 40, 5.0);
+          if (boom) boom.smokeAt(hitPos, 26, 40, 12, 3.2, 0x8a8175);
           env.fx.shake = Math.min(1, env.fx.shake + 0.5);
         }
       }
@@ -85,7 +88,7 @@ export function createGame(env) {
       for (const g of env.hostiles.damageAt(pos, 200 * scale)) {
         hitPos.set(g.x, g.y, g.z);
         spawnBurst(hitPos, 16, 0xffc070, 60 * scale, 3.2 * scale);
-        spawnBurst(hitPos, 12, 0x6a6257, 30, 5.5);
+        if (boom) boom.smokeAt(hitPos, 10, 28, 8, 2.4);
       }
     }
     if (env.onCinematic) env.onCinematic(pos, scale);
@@ -224,6 +227,7 @@ export function createGame(env) {
   function resetMissions() {
     mission.index = 0;
     mission.done = 0;
+    if (boom) boom.clear();
     beginMission();
   }
 
@@ -452,20 +456,7 @@ export function createGame(env) {
   }
 
   function updateFx(dt) {
-    for (let i = shocks.length - 1; i >= 0; i--) {
-      const s = shocks[i];
-      s.t += dt;
-      const k = s.t / 0.8;
-      if (k >= 1) {
-        if (s.sprite.parent) s.sprite.parent.remove(s.sprite);
-        s.sprite.material.dispose();
-        shocks.splice(i, 1);
-        continue;
-      }
-      const r = (16 + k * 130) * s.scale;
-      s.sprite.scale.set(r, r, r);
-      s.sprite.material.opacity = 0.5 * (1 - k) * (1 - k);
-    }
+    if (boom) boom.update(dt);
   }
 
   function updateFlares(dt) {
