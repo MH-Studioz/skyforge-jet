@@ -42,6 +42,7 @@ Speeds are real metres per second, and the HUD shows km/h and the Mach number.
 | Cruise | about 775 km/h (M 0.63) |
 | Afterburner | about 1870 km/h (M 1.5) |
 | Steep climb | loses up to 30% of the target speed |
+| Flaps down | about 600 km/h, and the jet turns tighter |
 
 ## See it on a phone
 
@@ -56,20 +57,26 @@ The game checks the frame time and adapts. On phones and small screens it starts
 | Key | Action |
 | --- | --- |
 | W / S | climb / dive |
-| A / D | roll |
-| Q / E | yaw |
+| A / D, or ← / → | bank and turn |
+| Q / E | rudder (small yaw, wings stay level) |
+| V | flaps up / down |
+| G | decoy flares |
 | Shift | afterburner |
 | Space | cannon |
 | F | missile (locks the nearest drone) |
 | R | restart |
 
+The jet turns by banking, like a real aircraft. Hold A or the left arrow: a wing drops, the nose walks around the horizon, and the jet comes round to the left. Release and the wings level out.
+
 ### On a phone
 
 | Touch | Action |
 | --- | --- |
-| Left pad, drag | pitch and roll (push up to climb) |
+| Left pad, drag | pitch and bank (push up to climb, left or right to turn) |
 | FIRE, hold | cannon |
 | MSL, tap | missile |
+| FLAP, tap | flaps up / down |
+| FLARE, tap | decoy flares |
 | BOOST, hold | afterburner |
 
 ## What is in the scene
@@ -107,6 +114,7 @@ Every idea below uses one of the 11 graphics keywords again, in a stronger form.
 | G-force vapor | Ray-marched vapor | Hard turns pull vapor over the wings, even at cruise speed |
 | Stretching flare | Anamorphic lens | Coloured ghosts and a horizontal streak that grows as the sun leaves the frame |
 | Hit slow motion | Debris physics | A drone explosion slows time for a moment and kicks the camera |
+| Decoy flares | Particle simulation | Four hot flares drop behind the jet with smoke trails, and a missile that touches one bursts on it |
 
 ## Files
 
@@ -132,4 +140,4 @@ The reel lists 20 repos. These are the ones that fit this game:
 | [dimforge/rapier](https://github.com/dimforge/rapier) | real physics | used: explosion debris falls and rolls on the terrain |
 | [microsoft/playwright](https://github.com/microsoft/playwright) | drives a real Chrome | used: `npm test` flies the game and checks it |
 | [colyseus/colyseus](https://github.com/colyseus/colyseus) | multiplayer game server | not used: this is a static page with no server |
-| [ahujasid/mcp-for-blender](https://github.com/ahujasid/mcp-for-blender) | AI modelling in Blender | not used: the models are made in code, there is no Blender |
+| [ahujasid/mcp-for-blender](https://github.com/mcp-for-blender) | AI modelling in Blender | not used: the models are made in code, there is no Blender |

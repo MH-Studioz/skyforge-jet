@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#05080d" />
 <meta name="mobile-web-app-capable" content="yes" />
 <title>SKYFORGE — Fighter Jet</title>
-<link rel="stylesheet" href="./src/style.css" />
+<link rel="stylesheet" href="./src/style.css?v=5" />
 </head>
 <body>
 <canvas id="scene"></canvas>
@@ -18,7 +18,7 @@
   <div class="hud-tl">
     <div class="stat"><span class="k">SPD</span><b id="spd">0</b><span class="u">km/h · M<b id="mach">0.63</b></span></div>
     <div class="stat"><span class="k">ALT</span><b id="alt">0</b><span class="u">m</span></div>
-    <div class="stat small"><span class="k">MSL</span><b id="msl">6</b></div>
+    <div class="stat small"><span class="k">MSL</span><b id="msl">6</b><span class="u">FLR <b id="flares">16</b></span></div>
   </div>
 
   <div class="hud-tr">
@@ -27,7 +27,7 @@
   </div>
 
   <div class="hud-bl">
-    <div class="lbl">HULL</div>
+    <div class="lbl">HULL <span id="flapl" class="lamp">FLAPS</span></div>
     <div class="bar"><i id="hullbar"></i></div>
   </div>
 
@@ -58,16 +58,20 @@
 
     <div class="keys desk">
       <span><b>W</b>/<b>S</b> climb / dive</span>
-      <span><b>A</b>/<b>D</b> roll</span>
-      <span><b>Q</b>/<b>E</b> yaw</span>
+      <span><b>A</b>/<b>D</b> or <b>←</b>/<b>→</b> bank and turn</span>
+      <span><b>Q</b>/<b>E</b> rudder</span>
+      <span><b>V</b> flaps</span>
+      <span><b>G</b> flares</span>
       <span><b>SHIFT</b> afterburner</span>
       <span><b>SPACE</b> cannon</span>
       <span><b>F</b> missile</span>
     </div>
     <div class="keys touchkeys">
-      <span>Drag the left pad to steer</span>
+      <span>Drag the left pad to steer and turn</span>
       <span>Hold <b>FIRE</b> to shoot</span>
       <span>Tap <b>MSL</b> for a missile</span>
+      <span>Tap <b>FLAP</b> for flaps</span>
+      <span>Tap <b>FLARE</b> to drop decoys</span>
       <span>Hold <b>BOOST</b> for speed</span>
     </div>
 
@@ -82,6 +86,8 @@
   <div id="stick"><div id="knob"></div><span class="stick-lbl">STEER</span></div>
   <div id="tbtns">
     <button id="btnBoost" class="tbtn">BOOST</button>
+    <button id="btnFlap" class="tbtn small">FLAP</button>
+    <button id="btnFlare" class="tbtn small">FLARE</button>
     <button id="btnMsl" class="tbtn">MSL</button>
     <button id="btnFire" class="tbtn">FIRE</button>
   </div>
@@ -108,6 +114,6 @@
   }
 }
 </script>
-<script type="module" src="./src/main.js?v=4"></script>
+<script type="module" src="./src/main.js?v=5"></script>
 </body>
 </html>
