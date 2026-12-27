@@ -466,24 +466,72 @@ function createFoliage(low) {
   return { mesh, update };
 }
 
-// ----------------------------------------------------------------- city
-function windowTexture() {
+// ---------------------------------------------------------------- city
+// Facade sheets drawn in code: floors, mullions, blinds, lit rooms, grime.
+// Three styles keep the skyline from looking like one repeated tower.
+function facadeTexture(seed, style) {
+  const S = 128;
   const cv = document.createElement('canvas');
-  cv.width = cv.height = 64;
+  cv.width = cv.height = S;
   const g = cv.getContext('2d');
-  g.fillStyle = '#8b95a2';
-  g.fillRect(0, 0, 64, 64);
-  const rand = rng(3);
-  for (let y = 0; y < 16; y++) {
-    for (let x = 0; x < 16; x++) {
+  const rand = rng(seed);
+
+  const GRID_X = style === 2 ? 8 : 10;
+  const GRID_Y = 12;
+  const cw = S / GRID_X;
+  const ch = S / GRID_Y;
+
+  g.fillStyle = style === 1 ? '#b7ae9e' : style === 2 ? '#5f6772' : '#99a5b3';
+  g.fillRect(0, 0, S, S);
+
+  // concrete grain
+  for (let i = 0; i < 900; i++) {
+    g.fillStyle = `rgba(0,0,0,${0.015 + rand() * 0.045})`;
+    g.fillRect(rand() * S, rand() * S, 1 + rand() * 2, 1 + rand() * 2);
+  }
+  // rain streaks down the wall
+  for (let i = 0; i < 24; i++) {
+    const x = rand() * S;
+    const grd = g.createLinearGradient(x, 0, x, S);
+    grd.addColorStop(0, 'rgba(24,30,38,0.16)');
+    grd.addColorStop(1, 'rgba(24,30,38,0)');
+    g.fillStyle = grd;
+    g.fillRect(x, 0, 1 + rand() * 3, S);
+  }
+
+  for (let y = 0; y < GRID_Y; y++) {
+    // floor slab
+    g.fillStyle = 'rgba(16,20,26,0.30)';
+    g.fillRect(0, y * ch + ch - 1.6, S, 1.6);
+    for (let x = 0; x < GRID_X; x++) {
+      const px = x * cw + 1.4;
+      const py = y * ch + 1.7;
+      const w = cw - 2.8;
+      const h = ch - 3.6;
       const r = rand();
-      g.fillStyle = r < 0.12 ? '#ffe2ad' : r < 0.5 ? '#39485a' : '#6d7987';
-      g.fillRect(x * 4 + 1, y * 4 + 1, 2, 2);
+      g.fillStyle = style === 2 ? '#26313d' : '#31445a';
+      g.fillRect(px, py, w, h);
+      if (r < 0.3) {
+        g.fillStyle = rand() < 0.72
+          ? `rgba(255,212,148,${0.5 + rand() * 0.45})`
+          : `rgba(178,222,255,${0.45 + rand() * 0.4})`;
+        g.fillRect(px, py, w, h);
+      } else if (r < 0.46) {
+        g.fillStyle = 'rgba(252,238,206,0.34)';   // half-closed blinds
+        g.fillRect(px, py, w, h * 0.45);
+      }
+      g.fillStyle = 'rgba(255,255,255,0.20)';     // sky reflection on glass
+      g.fillRect(px, py, w * 0.42, 1.4);
+      g.strokeStyle = 'rgba(10,14,20,0.75)';
+      g.lineWidth = 1;
+      g.strokeRect(px - 0.5, py - 0.5, w + 1, h + 1);
     }
   }
+
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 4;
   return t;
 }
 
@@ -533,6 +581,14 @@ function makeBeacons(tops) {
   return { points: pts, material: mat };
 }
 
+// Window sheets keep a real-world size: short blocks and towers use a
+// different texture repeat, so the windows never stretch into stripes.
+const CITY_BANDS = [
+  { max: 120, rx: 1.7, ry: 1.5 },
+  { max: 280, rx: 2.4, ry: 2.9 },
+  { max: 1e9, rx: 3.0, ry: 4.4 },
+];
+
 function createCity() {
   const rand = rng(21);
   const N = 21, STEP = 132;
@@ -548,44 +604,172 @@ function createCity() {
         w: 46 + rand() * 40,
         d: 46 + rand() * 40,
         h: 55 + Math.pow(rand(), 2.3) * 430,
+        style: Math.floor(rand() * 3),
       });
     }
   }
 
+  const baseTex = [facadeTexture(3, 0), facadeTexture(7, 1), facadeTexture(11, 2)];
   const geo = new THREE.BoxGeometry(1, 1, 1);
   geo.translate(0, 0.5, 0);
-  const tex = windowTexture();
-  const mat = new THREE.MeshStandardMaterial({
-    map: tex,
-    color: 0xb9c4d0,
-    metalness: 0.35,
-    roughness: 0.55,
-    emissiveMap: tex,
-    emissive: new THREE.Color(0x243449),
-    emissiveIntensity: 0.35,
-  });
 
-  const mesh = new THREE.InstancedMesh(geo, mat, blocks.length);
+  const groups = new Map();
+  for (const b of blocks) {
+    let band = 0;
+    while (b.h > CITY_BANDS[band].max) band++;
+    b.band = band;
+    const key = band * 3 + b.style;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(b);
+  }
+
+  const group = new THREE.Group();
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const p = new THREE.Vector3();
   const s = new THREE.Vector3();
+  const tint = new THREE.Color();
   const tops = [];
+
+  for (const [key, list] of groups) {
+    const band = Math.floor(key / 3);
+    const style = key % 3;
+    const tex = baseTex[style].clone();
+    tex.repeat.set(CITY_BANDS[band].rx, CITY_BANDS[band].ry);
+    tex.needsUpdate = true;
+
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      emissiveMap: tex,
+      color: 0xffffff,
+      metalness: 0.42,
+      roughness: 0.5,
+      envMapIntensity: 1.1,
+      emissive: new THREE.Color(0x1b2634),
+      emissiveIntensity: 0.5,
+    });
+
+    const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+    mesh.frustumCulled = false;
+    list.forEach((b, i) => {
+      b.mesh = mesh;
+      b.index = i;
+      b.health = 100;
+      b.char = 0;
+      b.fall = -1;
+      b.shade = 0.72 + ((i * 37) % 29) / 100;
+      p.set(b.x, CITY.y - 8, b.z);
+      s.set(b.w, b.h, b.d);
+      m.compose(p, q, s);
+      mesh.setMatrixAt(i, m);
+      tint.setRGB(b.shade, b.shade * 0.98, b.shade * 0.95);
+      mesh.setColorAt(i, tint);
+      if (b.h > 250) tops.push({ x: b.x, y: CITY.y - 8 + b.h + 7, z: b.z });
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    group.add(mesh);
+  }
+
+  // dark roof slabs, so the window sheet never shows on the top face
+  const roofGeo = new THREE.BoxGeometry(1, 1, 1);
+  roofGeo.translate(0, 0.5, 0);
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x39414b, metalness: 0.25, roughness: 0.85 });
+  const roofMesh = new THREE.InstancedMesh(roofGeo, roofMat, blocks.length);
+  roofMesh.frustumCulled = false;
   blocks.forEach((b, i) => {
+    b.roofMesh = roofMesh;
+    b.roofIndex = i;
+    p.set(b.x, CITY.y - 8 + b.h - 0.4, b.z);
+    s.set(b.w * 1.04, 1.2, b.d * 1.04);
+    m.compose(p, q, s);
+    roofMesh.setMatrixAt(i, m);
+  });
+  roofMesh.instanceMatrix.needsUpdate = true;
+  group.add(roofMesh);
+
+  const beacons = makeBeacons(tops);
+  group.add(beacons.points);
+
+  // ------------------------------------------------------------ damage
+  const burns = [];
+
+  function applyMatrix(b) {
     p.set(b.x, CITY.y - 8, b.z);
     s.set(b.w, b.h, b.d);
     m.compose(p, q, s);
-    mesh.setMatrixAt(i, m);
-    if (b.h > 250) tops.push({ x: b.x, y: CITY.y - 8 + b.h + 7, z: b.z });
-  });
-  mesh.instanceMatrix.needsUpdate = true;
-  mesh.frustumCulled = false;
+    b.mesh.setMatrixAt(b.index, m);
+    b.mesh.instanceMatrix.needsUpdate = true;
+    p.set(b.x, CITY.y - 8 + b.h - 0.4, b.z);
+    s.set(b.w * 1.04, 1.2, b.d * 1.04);
+    m.compose(p, q, s);
+    b.roofMesh.setMatrixAt(b.roofIndex, m);
+    b.roofMesh.instanceMatrix.needsUpdate = true;
+  }
 
-  const group = new THREE.Group();
-  group.add(mesh);
-  const beacons = makeBeacons(tops);
-  group.add(beacons.points);
-  return { group, beacons };
+  // A blast chars the nearest blocks, drops their windows dark, and starts a
+  // fire. Blocks that take too much damage come down.
+  function damageAt(point, radius, power) {
+    const out = [];
+    for (const b of blocks) {
+      const dx = Math.max(Math.abs(point.x - b.x) - b.w * 0.5, 0);
+      const dz = Math.max(Math.abs(point.z - b.z) - b.d * 0.5, 0);
+      const dy = Math.max(Math.abs(point.y - (CITY.y - 8 + b.h * 0.5)) - b.h * 0.5, 0);
+      const dist = Math.hypot(dx, dz, dy);
+      if (dist > radius) continue;
+
+      const k = 1 - dist / Math.max(radius, 1);
+      b.health -= power * (0.4 + k * 0.9);
+      b.char = Math.min(1, b.char + 0.22 + k * 0.5);
+      const shade = b.shade * (1 - b.char * 0.82);
+      tint.setRGB(shade, shade * 0.94, shade * 0.88);
+      b.mesh.setColorAt(b.index, tint);
+      if (b.mesh.instanceColor) b.mesh.instanceColor.needsUpdate = true;
+
+      const top = CITY.y - 8 + b.h;
+      if (b.health <= 0 && b.fall < 0) {
+        b.fall = 0;
+        out.push({ x: b.x, y: top - 10, z: b.z, size: b.w * 0.5, collapse: true });
+      } else {
+        out.push({ x: point.x, y: Math.min(point.y + 16, top - 6), z: point.z, size: 12 + b.h * 0.03, collapse: false });
+      }
+      if (!b.burning) {
+        b.burning = true;
+        burns.push(b);
+      }
+    }
+    return out;
+  }
+
+  function hitTest(pos) {
+    if (Math.abs(pos.x - CITY.x) > 1500 || Math.abs(pos.z - CITY.z) > 1500) return false;
+    for (const b of blocks) {
+      if (b.fall >= 0 || b.h <= 12) continue;
+      if (Math.abs(pos.x - b.x) < b.w * 0.5 + 2 &&
+          Math.abs(pos.z - b.z) < b.d * 0.5 + 2 &&
+          pos.y > CITY.y - 12 && pos.y < CITY.y - 8 + b.h) return true;
+    }
+    return false;
+  }
+
+  function update(dt) {
+    for (let i = burns.length - 1; i >= 0; i--) {
+      const b = burns[i];
+      if (!b.burning || b.h <= 8) burns.splice(i, 1);
+    }
+    for (const b of blocks) {
+      if (b.fall < 0) continue;
+      if (b.afterH === undefined) b.afterH = b.h;
+      b.fall += dt;
+      const t = Math.min(1, b.fall / 2.2);
+      const ease = t * t;
+      b.h = Math.max(7, b.afterH * (1 - ease * 0.95));
+      applyMatrix(b);
+      if (t >= 1) { b.fall = -1; b.burning = false; }
+    }
+  }
+
+  return { group, beacons, blocks, burns, damageAt, hitTest, update };
 }
 
 // --------------------------------------------------------------- clouds
@@ -740,13 +924,15 @@ export function createWorld(scene, opts = {}) {
 
   return {
     terrainHeight,
+    city,
     weather: () => 0,
-    update(elapsed, camera, jetPos) {
+    update(elapsed, camera, jetPos, dt = 0.016) {
       sky.position.copy(camera.position);
       ocean.material.uniforms.uTime.value = elapsed;
       clouds.material.uniforms.uHeight.value = elapsed;
       haze.material.uniforms.uHeight.value = elapsed;
       city.beacons.material.uniforms.uTime.value = elapsed;
+      city.update(dt);
       // ground haze thickens when you fly low
       const lowAir = 1 - sstep(150, 1600, camera.position.y);
       scene.fog.density = fogBase + 0.000042 * lowAir;
