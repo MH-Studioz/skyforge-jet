@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import { createWorld, createSky, terrainHeight, SUN_DIR, CITY } from './world.js?v=6';
-import { buildJet, ParticleField, makeDrone, makeMissile } from './jet.js?v=6';
-import { createGame } from './game.js?v=6';
-import { createPost } from './post.js?v=6';
-import { createPhysics } from './physics.js?v=6';
-import { createAdaptiveResolution } from './scale.js?v=6';
-import { createTouchInput } from './touch.js?v=6';
+import { createWorld, createSky, terrainHeight, SUN_DIR, CITY } from './world.js?v=9';
+import { buildJet, ParticleField, makeDrone, makeMissile, makeEnemy, glowSprite } from './jet.js?v=9';
+import { createSound } from './sound.js?v=9';
+import { createGame } from './game.js?v=9';
+import { createPost } from './post.js?v=9';
+import { createPhysics } from './physics.js?v=9';
+import { createAdaptiveResolution } from './scale.js?v=9';
+import { createTouchInput } from './touch.js?v=9';
 
 // ---------------------------------------------------------------- renderer
 // Phones get a lower pixel cap and a resolution scaler that adapts to the
@@ -13,14 +14,14 @@ import { createTouchInput } from './touch.js?v=6';
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const isSmall = isTouch || window.innerWidth < 820;
 const useTouchUI = isSmall;
-const MAX_DPR = Math.min(window.devicePixelRatio || 1, isSmall ? 1.25 : 1.75);
+const MAX_DPR = Math.min(window.devicePixelRatio || 1, isSmall ? 1.0 : 1.5);
 
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(MAX_DPR);
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.95;
+renderer.toneMappingExposure = 1.02;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
@@ -52,26 +53,86 @@ const sunLight = new THREE.DirectionalLight(0xfff2da, 3.1);
 sunLight.position.copy(SUN_DIR).multiplyScalar(4000);
 scene.add(sunLight);
 
+// Soft area shadows on desktop only: one shadow map that follows the jet.
+if (!isSmall) {
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(1024, 1024);
+  const sc = sunLight.shadow.camera;
+  sc.left = -1400; sc.right = 1400; sc.top = 1400; sc.bottom = -1400;
+  sc.near = 200; sc.far = 9000;
+  sunLight.shadow.bias = -0.0007;
+  sunLight.shadow.radius = 3;
+  scene.add(sunLight.target);
+}
+
 // ----------------------------------------------------------------- objects
 const world = createWorld(scene, { low: isSmall });
 const jet = buildJet({ low: isSmall });
+if (!isSmall) jet.group.traverse((o) => { if (o.isMesh) o.castShadow = true; });
 scene.add(jet.group);
 resetJet();
 
-const particles = new ParticleField(scene, isSmall ? 3000 : 6000);
+const particles = new ParticleField(scene, isSmall ? 1400 : 5000);
 particles.setViewportHeight(window.innerHeight * renderer.getPixelRatio());
 
 const post = createPost(renderer, scene, camera, { low: isSmall });
-const res = createAdaptiveResolution({ renderer, camera, post, particles, maxDpr: MAX_DPR });
+
+// Planar water reflection: the scene is drawn once more from a mirrored camera
+// into a small buffer. Desktop only, and only every few frames.
+let reflectRT = null;
+const reflectCam = new THREE.PerspectiveCamera();
+const reflectMatrix = new THREE.Matrix4();
+const reflectTarget = new THREE.Vector3();
+const biasMatrix = new THREE.Matrix4().set(
+  0.5, 0, 0, 0.5,
+  0, 0.5, 0, 0.5,
+  0, 0, 0.5, 0.5,
+  0, 0, 0, 1
+);
+if (!isSmall) {
+  reflectRT = new THREE.WebGLRenderTarget(448, 448, { type: THREE.HalfFloatType });
+}
+
+function renderReflection() {
+  if (!reflectRT || camera.position.y < 6) return;
+  reflectCam.copy(camera);
+  reflectCam.position.set(camera.position.x, -camera.position.y, camera.position.z);
+  reflectTarget.set(0, 0, -1).applyQuaternion(camera.quaternion).add(camera.position);
+  reflectCam.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+  reflectCam.up.y *= -1;
+  reflectCam.lookAt(reflectTarget.x, -reflectTarget.y, reflectTarget.z);
+  reflectCam.updateMatrixWorld();
+  reflectCam.projectionMatrix.copy(camera.projectionMatrix);
+  reflectCam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+  reflectMatrix.copy(biasMatrix)
+    .multiply(reflectCam.projectionMatrix)
+    .multiply(reflectCam.matrixWorldInverse);
+
+  const prev = renderer.getRenderTarget();
+  world.ocean.visible = false;
+  renderer.setRenderTarget(reflectRT);
+  renderer.clear();
+  renderer.render(scene, reflectCam);
+  renderer.setRenderTarget(prev);
+  world.ocean.visible = true;
+  world.setReflection(reflectRT.texture, reflectMatrix);
+}
+const res = createAdaptiveResolution({
+  renderer, camera, post, particles,
+  maxDpr: MAX_DPR,
+  startScale: isSmall ? 0.75 : 1,
+});
 
 // Rapier rigid bodies for explosion debris. It loads in the background, so the
 // game starts at once and works even if the physics file does not arrive.
 let physics = null;
 const worldV = new THREE.Vector3();
 const splashV = new THREE.Vector3();
-createPhysics({
+if (!isSmall) createPhysics({
   scene,
-  maxDebris: isSmall ? 24 : 48,
+  maxDebris: isSmall ? 16 : 40,
   onSplash: (x, y, z) => particles.spawn(worldV.set(x, Math.max(y, 0), z), splashV.set(0, 26, 0), {
     color: 0xdfefff, life: 0.6, size: 3.4, drag: 1.1, grow: 2.2,
   }),
@@ -83,12 +144,23 @@ createPhysics({
 let mode = 'menu';           // menu | play | over
 let elapsed = 0;
 let warnTimer = 0;
+let lastMission = 0;
+let bannerTimer = 0;
+
+const sound = createSound();
+
+// A bright marker over the current goal, so the mission is easy to find.
+const goalMark = glowSprite(0xffc355, 300);
+goalMark.visible = false;
+scene.add(goalMark);
 
 const state = {
   health: 100,
   score: 0,
   missiles: 6,
   flares: 16,
+  energy: 100,
+  boosting: false,
   flaps: false,
   cannonCd: 0,
   missileCd: 0,
@@ -102,7 +174,7 @@ const fx = {
   rudder: 0, flap: 0,
 };
 
-const DRONE_COUNT = 8;
+const DRONE_COUNT = isSmall ? 5 : 8;
 const drones = [];
 
 function resetDrone(drone, nearPlayer = false) {
@@ -137,6 +209,51 @@ for (let i = 0; i < DRONE_COUNT; i++) {
   drones.push(d);
 }
 
+// ------------------------------------------------------------- enemy jets
+const ENEMY_COUNT = 3;
+const enemies = [];
+const spawnV = new THREE.Vector3();
+const spawnLook = new THREE.Vector3();
+
+function resetEnemy(enemy, nearPlayer = false) {
+  const base = nearPlayer ? jet.group.position : new THREE.Vector3(0, 0, 0);
+  const a = Math.random() * Math.PI * 2;
+  const r = 1900 + Math.random() * 1500;
+  const x = base.x + Math.cos(a) * r;
+  const z = base.z + Math.sin(a) * r;
+  const g = terrainHeight(x, z);
+  const y = Math.max(g + 320, base.y + (Math.random() - 0.5) * 600);
+  enemy.obj.position.set(x, y, z);
+  spawnV.set(base.x, base.y, base.z).sub(enemy.obj.position).normalize();
+  enemy.dir.copy(spawnV);
+  enemy.obj.lookAt(spawnLook.copy(enemy.obj.position).add(spawnV));
+  enemy.health = 100;
+  enemy.skill = Math.random();
+  enemy.cd = 1 + Math.random() * 2;
+  enemy.alive = true;
+  enemy.obj.visible = true;
+}
+
+for (let i = 0; i < ENEMY_COUNT; i++) {
+  const obj = makeEnemy();
+  obj.userData.enemy = true;
+  obj.visible = false;
+  const e = {
+    obj,
+    dir: new THREE.Vector3(0, 0, -1),
+    speed: 220,
+    health: 100,
+    alive: true,
+    cd: 0,
+    skill: Math.random(),
+    phase: Math.random() * 10,
+  };
+  resetEnemy(e);
+  obj.visible = false;
+  scene.add(obj);
+  enemies.push(e);
+}
+
 const missiles = [];
 for (let i = 0; i < 8; i++) {
   const mesh = makeMissile();
@@ -156,6 +273,7 @@ addEventListener('keydown', (e) => {
   if (mode === 'play' && !e.repeat) {
     if (e.code === 'KeyV') game.toggleFlaps();
     else if (e.code === 'KeyG') game.launchFlares();
+    else if (e.code === 'KeyM') showWarn(sound.toggleMute() ? 'SOUND OFF' : 'SOUND ON', 0.9);
   }
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -183,8 +301,19 @@ const ui = {
   score: document.getElementById('score'),
   hullbar: document.getElementById('hullbar'),
   hullWrap: document.querySelector('.bar'),
+  energybar: document.getElementById('energybar'),
+  energyWrap: document.getElementById('energywrap'),
+  missionText: document.getElementById('missionText'),
+  missionHint: document.getElementById('missionHint'),
+  missionProg: document.getElementById('missionProg'),
+  missionCount: document.getElementById('missionCount'),
+  waypoint: document.getElementById('waypoint'),
+  banner: document.getElementById('missionBanner'),
+  bannerTitle: document.getElementById('bannerTitle'),
+  bannerText: document.getElementById('bannerText'),
   warn: document.getElementById('warn'),
   finalScore: document.getElementById('finalScore'),
+  finalMissions: document.getElementById('finalMissions'),
   touch: document.getElementById('touch'),
 };
 
@@ -197,6 +326,8 @@ function startGame() {
   state.score = 0;
   state.missiles = 6;
   state.flares = 16;
+  state.energy = 100;
+  state.boosting = false;
   state.flaps = false;
   state.cannonCd = 0;
   state.missileCd = 0;
@@ -212,6 +343,7 @@ function startGame() {
   resetJet();
 
   for (const d of drones) resetDrone(d, true);
+  for (const e of enemies) resetEnemy(e, true);
   for (const m of missiles) { m.alive = false; m.mesh.visible = false; }
   particles.clear();
   if (physics) physics.reset();
@@ -220,11 +352,16 @@ function startGame() {
   ui.over.classList.add('hidden');
   ui.hud.classList.remove('hidden');
   ui.touch.classList.toggle('hidden', !useTouchUI);
+  sound.start();
+  lastMission = 0;
+  bannerTimer = 0;
+  if (game) game.resetMissions();
 }
 
 function endGame() {
   mode = 'over';
   ui.finalScore.textContent = String(state.score);
+  if (ui.finalMissions) ui.finalMissions.textContent = String(game ? game.mission.done : 0);
   ui.over.classList.remove('hidden');
   ui.hud.classList.add('hidden');
   ui.touch.classList.add('hidden');
@@ -238,14 +375,21 @@ function showWarn(text, seconds = 1.2) {
 
 // ------------------------------------------------------------- simulation
 const game = createGame({
-  scene, jet, particles, drones, missiles, state, keys, touchIn, fx,
+  scene, jet, particles, drones, enemies, missiles, state, keys, touchIn, fx,
   city: world.city,
+  cities: world.cities,
+  city2: world.city2,
+  harbor: world.harbor,
   debris: (pos, scale) => { if (physics) physics.burst(pos, scale); },
   getElapsed: () => elapsed,
   getMode: () => mode,
   showWarn: (text, seconds) => showWarn(text, seconds),
   endGame: () => endGame(),
   resetDrone: (d, near) => resetDrone(d, near),
+  resetEnemy: (e, near) => resetEnemy(e, near),
+  airbase: world.airbase,
+  base: world.base,
+  sound,
 });
 
 // ------------------------------------------------------------------ camera
@@ -289,6 +433,10 @@ function updateHud(dt) {
     warnTimer -= dt;
     if (warnTimer <= 0) ui.warn.classList.remove('on');
   }
+  if (bannerTimer > 0) {
+    bannerTimer -= dt;
+    if (bannerTimer <= 0) ui.banner.classList.remove('show');
+  }
   if (hudTick < 0.08) return;
   hudTick = 0;
 
@@ -303,42 +451,77 @@ function updateHud(dt) {
   const h = Math.max(0, state.health);
   ui.hullbar.style.width = `${h}%`;
   ui.hullWrap.classList.toggle('low', h < 40);
+
+  const e = Math.max(0, state.energy);
+  ui.energybar.style.width = `${e}%`;
+  ui.energyWrap.classList.toggle('low', e < 25);
+
+  // mission line and a distance to the goal
+  const m = game.mission;
+  ui.missionText.textContent = m.text;
+  ui.missionHint.textContent = m.hint;
+  ui.missionCount.textContent = `MISSION ${m.number} / ${m.total} · ${m.done} DONE`;
+  ui.missionProg.style.width = `${(m.progress / m.need) * 100}%`;
+  const goal = game.objectivePos();
+  if (goal) {
+    const d = goal.distanceTo(jet.group.position);
+    ui.waypoint.textContent = d > 1000
+      ? `TARGET ${(d / 1000).toFixed(1)} KM`
+      : `TARGET ${Math.round(d)} M`;
+    goalMark.visible = true;
+    goalMark.position.copy(goal);
+    const s = 90 + 40 * Math.sin(elapsed * 3) + Math.min(260, d * 0.05);
+    goalMark.scale.setScalar(s);
+  } else {
+    goalMark.visible = false;
+  }
+  if (m.number !== lastMission) {
+    lastMission = m.number;
+    showBanner(`MISSION ${m.number} OF ${m.total}`, m.text, m.hint);
+  }
+}
+
+// Big centre banner when a new mission starts.
+function showBanner(title, text, hint) {
+  ui.bannerTitle.textContent = title;
+  ui.bannerText.textContent = `${text}\n${hint}`;
+  ui.banner.classList.add('show');
+  bannerTimer = 4.2;
+  if (mode === 'play') sound.warn();
 }
 
 // --------------------------------------------------------------- main loop
 const clock = new THREE.Clock();
+let frame = 0;
 const sunScreen = new THREE.Vector2();
 const sunProjected = new THREE.Vector3();
 const tmpE = new THREE.Euler(0, 0, 0, 'XYZ');
 const tmpQ = new THREE.Quaternion();
 const fwd = new THREE.Vector3();
 
-// Smoke and fire climb out of the blocks the blast hit.
 const smokeV = new THREE.Vector3();
 const smokeMove = new THREE.Vector3();
-function cityFx() {
-  for (const b of world.city.burns) {
-    if (Math.random() < 0.6) {
-      smokeV.set(
-        b.x + (Math.random() - 0.5) * b.w,
-        CITY.y - 8 + b.h + Math.random() * 18,
-        b.z + (Math.random() - 0.5) * b.d
-      );
-      smokeMove.set((Math.random() - 0.5) * 8, 13 + Math.random() * 12, (Math.random() - 0.5) * 8);
-      particles.spawn(smokeV, smokeMove, {
-        color: 0x3d3d3d, life: 2.4, size: 10, drag: 0.15, grow: 4.5, wind: true,
-      });
-    }
-    if (Math.random() < 0.45) {
-      smokeV.set(
-        b.x + (Math.random() - 0.5) * b.w,
-        CITY.y - 8 + Math.min(b.h, 80) * Math.random(),
-        b.z + (Math.random() - 0.5) * b.d
-      );
-      smokeMove.set(0, 20, 0);
-      particles.spawn(smokeV, smokeMove, { color: 0xff9b3d, life: 0.55, size: 5, drag: 0.5, grow: 1.6 });
-    }
+function smokeAt(x, top, z, w, d, h) {
+  if (Math.random() < 0.6) {
+    smokeV.set(x + (Math.random() - 0.5) * w, top + Math.random() * 18, z + (Math.random() - 0.5) * d);
+    smokeMove.set((Math.random() - 0.5) * 8, 13 + Math.random() * 12, (Math.random() - 0.5) * 8);
+    particles.spawn(smokeV, smokeMove, {
+      color: 0x3d3d3d, life: 2.4, size: 10, drag: 0.15, grow: 4.5, wind: true,
+    });
   }
+  if (Math.random() < 0.45) {
+    smokeV.set(x + (Math.random() - 0.5) * w, top - h + Math.min(h, 80) * Math.random(), z + (Math.random() - 0.5) * d);
+    smokeMove.set(0, 20, 0);
+    particles.spawn(smokeV, smokeMove, { color: 0xff9b3d, life: 0.55, size: 5, drag: 0.5, grow: 1.6 });
+  }
+}
+
+// Smoke and fire climb out of the blocks and the port targets that burned.
+function cityFx() {
+  for (const c of world.cities) {
+    for (const b of c.burns) smokeAt(b.x, c.y - 8 + b.h, b.z, b.w, b.d, b.h);
+  }
+  for (const b of world.harbor.burns) smokeAt(b.x, b.y, b.z, b.w, b.d, b.h);
 }
 
 function menuFlight(dt) {
@@ -370,7 +553,7 @@ function tick() {
 
   if (mode === 'menu') {
     menuFlight(dt);
-  } else if (mode === 'play') {
+  } else   if (mode === 'play') {
     game.updateFlight(dt);
     updateHud(rawDt);
     res.adapt(rawDt);
@@ -382,9 +565,14 @@ function tick() {
   if (mode !== 'over') game.emitExhaust(dt);
 
   game.updateDrones(dt);
+  if (mode === 'play') {
+    game.updateEnemies(dt);
+    game.updateMissions();
+  }
   game.updateMissiles(dt);
   game.updateFlares(dt);
   game.updateFx(rawDt);
+  sound.engine(fx.throttle, state.speed);
   cityFx();
   jet.setControls(fx.rudder, fx.flap);
   particles.update(dt);
@@ -393,12 +581,29 @@ function tick() {
   jet.update(elapsed);
   updateCamera(rawDt);
 
+  if (sunLight.castShadow && mode !== 'menu') {
+    sunLight.target.position.copy(jet.group.position);
+    sunLight.position.copy(jet.group.position).addScaledVector(SUN_DIR, 4000);
+  }
+  if (reflectRT && (frame++ % 4 === 0)) renderReflection();
+
+  // Only draw the places that are close enough to see. Each one costs draw
+  // calls every frame, and a phone cannot afford all of them at once.
+  const jx = jet.group.position.x, jz = jet.group.position.z;
+  world.harbor.group.visible = Math.hypot(jx - world.harbor.x, jz - world.harbor.z) < 17000;
+  world.airbase.group.visible = Math.hypot(jx - world.airbase.x, jz - world.airbase.z) < 17000;
+  world.base.group.visible = Math.hypot(jx - world.base.x, jz - world.base.z) < 17000;
+  for (const c of world.cities) {
+    c.group.visible = Math.hypot(jx - c.x, jz - c.z) < 18000;
+  }
+  res.tick(rawDt);
+
   // sun on screen, for the god rays
   sunProjected.copy(SUN_DIR).multiplyScalar(20000).add(camera.position).project(camera);
   sunScreen.set(sunProjected.x * 0.5 + 0.5, sunProjected.y * 0.5 + 0.5);
   const sunVisible = sunProjected.z < 1 && Math.abs(sunProjected.x) < 1.6 && Math.abs(sunProjected.y) < 1.6;
 
-  post.render(sunScreen, sunVisible, elapsed);
+  post.render(sunScreen, sunVisible, elapsed, state.speed);
 }
 
 addEventListener('resize', () => res.onResize());
@@ -407,6 +612,6 @@ tick();
 
 // expose for quick console checks
 window.__skyforge = {
-  scene, camera, renderer, state, jet, game,
+  scene, camera, renderer, state, jet, game, world, enemies, drones,
   get physics() { return physics; },
 };
