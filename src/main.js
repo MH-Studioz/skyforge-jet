@@ -93,7 +93,11 @@ const state = {
   speed: 215,
 };
 
-const fx = { shake: 0, throttle: 0 };
+const fx = {
+  shake: 0, throttle: 0, gLoad: 0,
+  slow: 0, slowScale: 1,
+  kick: 0, kickPos: new THREE.Vector3(),
+};
 
 const DRONE_COUNT = 8;
 const drones = [];
@@ -182,6 +186,10 @@ function startGame() {
   state.missileCd = 0;
   state.speed = 215;
   fx.shake = 0;
+  fx.slow = 0;
+  fx.slowScale = 1;
+  fx.kick = 0;
+  fx.gLoad = 0;
 
   resetJet();
 
@@ -224,6 +232,7 @@ const game = createGame({
 // ------------------------------------------------------------------ camera
 const camGoal = new THREE.Vector3();
 const camLook = new THREE.Vector3();
+const kickDir = new THREE.Vector3();
 
 function updateCamera(dt) {
   camGoal.set(0, 4.4, 23).applyQuaternion(jet.group.quaternion).add(jet.group.position);
@@ -237,6 +246,16 @@ function updateCamera(dt) {
   camera.position.x += (Math.random() - 0.5) * shake;
   camera.position.y += (Math.random() - 0.5) * shake;
   fx.shake = Math.max(0, fx.shake - dt * 2.2);
+
+  // short kick away from an explosion, with a little roll
+  if (fx.kick > 0.001) {
+    kickDir.copy(camera.position).sub(fx.kickPos);
+    if (kickDir.lengthSq() < 1) kickDir.set(0, 0, 1);
+    kickDir.normalize();
+    camera.position.addScaledVector(kickDir, fx.kick * 4.5);
+    camera.rotateZ(Math.sin(elapsed * 38) * fx.kick * 0.05);
+    fx.kick = Math.max(0, fx.kick - dt * 2.6);
+  }
 
   const fov = 62 + fx.throttle * 6 + Math.min(state.speed, 600) * 0.02;
   camera.fov += (fov - camera.fov) * (1 - Math.exp(-dt * 3));
@@ -291,15 +310,21 @@ function menuFlight(dt) {
 
 function tick() {
   requestAnimationFrame(tick);
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const rawDt = Math.min(clock.getDelta(), 0.05);
+
+  // slow motion after an explosion, eased in and out
+  const slowTarget = fx.slow > 0 ? 0.32 : 1;
+  fx.slowScale += (slowTarget - fx.slowScale) * (1 - Math.exp(-rawDt * 14));
+  if (fx.slow > 0) fx.slow = Math.max(0, fx.slow - rawDt);
+  const dt = rawDt * fx.slowScale;
   elapsed += dt;
 
   if (mode === 'menu') {
     menuFlight(dt);
   } else if (mode === 'play') {
     game.updateFlight(dt);
-    updateHud(dt);
-    res.adapt(dt);
+    updateHud(rawDt);
+    res.adapt(rawDt);
   } else {
     // over: the camera holds still, the explosion plays out
     jet.group.position.y -= 40 * dt;
@@ -311,15 +336,16 @@ function tick() {
   game.updateMissiles(dt);
   particles.update(dt);
   if (physics && mode !== 'menu') physics.update(dt);
-  world.update(elapsed, camera);
-  updateCamera(dt);
+  world.update(elapsed, camera, jet.group.position);
+  jet.update(elapsed);
+  updateCamera(rawDt);
 
   // sun on screen, for the god rays
   sunProjected.copy(SUN_DIR).multiplyScalar(20000).add(camera.position).project(camera);
   sunScreen.set(sunProjected.x * 0.5 + 0.5, sunProjected.y * 0.5 + 0.5);
   const sunVisible = sunProjected.z < 1 && Math.abs(sunProjected.x) < 1.6 && Math.abs(sunProjected.y) < 1.6;
 
-  post.render(sunScreen, sunVisible);
+  post.render(sunScreen, sunVisible, elapsed);
 }
 
 addEventListener('resize', () => res.onResize());
