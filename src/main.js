@@ -1,12 +1,14 @@
 import * as THREE from 'three';
-import { createWorld, createSky, terrainHeight, SUN_DIR, CITY } from './world.js?v=21';
-import { buildJet, ParticleField, makeDrone, makeMissile, makeEnemy, glowSprite } from './jet.js?v=21';
-import { createSound } from './sound.js?v=21';
-import { createGame } from './game.js?v=21';
-import { createPost } from './post.js?v=21';
-import { createPhysics } from './physics.js?v=21';
-import { createAdaptiveResolution } from './scale.js?v=21';
-import { createTouchInput } from './touch.js?v=21';
+import { createWorld, createSky, terrainHeight, SUN_DIR, CITY } from './world.js?v=22';
+import { buildJet, ParticleField, makeDrone, makeMissile, makeEnemy, glowSprite } from './jet.js?v=22';
+import { createSound } from './sound.js?v=22';
+import { createGame } from './game.js?v=22';
+import { createPost } from './post.js?v=22';
+import { createPhysics } from './physics.js?v=22';
+import { createAdaptiveResolution } from './scale.js?v=22';
+import { createTouchInput } from './touch.js?v=22';
+import { createWeather } from './weather.js?v=22';
+import { createHostiles } from './hostiles.js?v=22';
 
 // ---------------------------------------------------------------- renderer
 // Phones get a lower pixel cap and a resolution scaler that adapts to the
@@ -48,7 +50,8 @@ function resetJet() {
   pmrem.dispose();
 }
 
-scene.add(new THREE.HemisphereLight(0xa9caf0, 0x2b3a26, 0.45));
+const hemi = new THREE.HemisphereLight(0xa9caf0, 0x2b3a26, 0.45);
+scene.add(hemi);
 const sunLight = new THREE.DirectionalLight(0xfff2da, 3.1);
 sunLight.position.copy(SUN_DIR).multiplyScalar(4000);
 scene.add(sunLight);
@@ -78,6 +81,14 @@ const particles = new ParticleField(scene, isSmall ? 1400 : 5000);
 particles.setViewportHeight(window.innerHeight * renderer.getPixelRatio());
 
 const post = createPost(renderer, scene, camera, { low: isSmall });
+
+// Storm rain and lightning, and the flak guns at the port and the bases.
+const weather = createWeather(scene, { low: isSmall });
+const hostiles = createHostiles(scene, [
+  { group: world.harbor.group, spots: [[-380, 34, -320], [-380, 34, 300], [420, 34, -150]] },
+  { group: world.airbase.group, spots: [[-430, 214, 150], [430, 214, 120], [-500, 214, 470]] },
+  { group: world.base.group, spots: [[240, 206, 120], [-320, 206, 210], [220, 206, -230]] },
+]);
 
 // Planar water reflection: the scene is drawn once more from a mirrored camera
 // into a small buffer. Desktop only, and only every few frames.
@@ -178,6 +189,52 @@ applyQuality();
 const goalMark = glowSprite(0xffc355, 300);
 goalMark.visible = false;
 scene.add(goalMark);
+
+// ------------------------------------------------------------- time of day
+// Three palettes. Night lifts the city windows and cools the light; the storm
+// brings rain, thicker fog and lightning.
+const ENV = {
+  day: { sun: 3.1, sunColor: 0xfff2da, hemi: 0.45, sky: 0xa9caf0, ground: 0x2b3a26, expo: 1.02, fog: 0xb3cbe0, fogD: 0.000032, zenith: 0x173a72, horizon: 0xadc8e0, sunTint: 0xffe3b4, windows: 0.6, wall: 0xffffff, emissive: 0x24303f, envI: 1, cloudLit: 0xfff2df, cloudShadow: 0x7d94ad },
+  night: { sun: 0.2, sunColor: 0x9db4e8, hemi: 0.1, sky: 0x24314c, ground: 0x080c14, expo: 1.05, fog: 0x0c1524, fogD: 0.00005, zenith: 0x03060e, horizon: 0x0e1c30, sunTint: 0xc8d8ff, windows: 1.5, wall: 0x2b3a52, emissive: 0xffffff, envI: 0.25, cloudLit: 0x33405c, cloudShadow: 0x141c2b },
+  storm: { sun: 1.0, sunColor: 0xcdd6e4, hemi: 0.34, sky: 0x74828f, ground: 0x232b26, expo: 0.98, fog: 0x8d99a4, fogD: 0.0001, zenith: 0x2b3543, horizon: 0x68737d, sunTint: 0xe8eef6, windows: 1.2, wall: 0xffffff, emissive: 0x24303f, envI: 0.6, cloudLit: 0x9aa4af, cloudShadow: 0x4e5762 },
+};
+let envKind = 'day';
+const skyMesh = scene.children.find((o) => o.isMesh && o.material && o.material.uniforms && o.material.uniforms.uZenith);
+const skyU = skyMesh.material.uniforms;
+const cloudMesh = scene.children.find((o) => o.isPoints && o.material && o.material.uniforms && o.material.uniforms.uLit);
+
+function applyEnv(kind) {
+  if (kind === envKind) return;
+  envKind = kind;
+  const c = ENV[kind] || ENV.day;
+  sunLight.color.setHex(c.sunColor);
+  sunLight.intensity = c.sun;
+  hemi.color.setHex(c.sky);
+  hemi.groundColor.setHex(c.ground);
+  hemi.intensity = c.hemi;
+  renderer.toneMappingExposure = c.expo;
+  scene.environmentIntensity = c.envI;
+  scene.fog.color.setHex(c.fog);
+  skyU.uZenith.value.setHex(c.zenith);
+  skyU.uHorizon.value.setHex(c.horizon);
+  skyU.uSunColor.value.setHex(c.sunTint);
+  if (cloudMesh) {
+    const cu = cloudMesh.material.uniforms;
+    if (cu.uLit) cu.uLit.value.setHex(c.cloudLit);
+    if (cu.uShadow) cu.uShadow.value.setHex(c.cloudShadow);
+  }
+  for (const city of world.cities) {
+    city.group.traverse((o) => {
+      const mat = o.material;
+      if (mat && mat.emissiveMap) {
+        mat.emissiveIntensity = c.windows;
+        mat.color.setHex(c.wall);
+        mat.emissive.setHex(c.emissive);
+      }
+    });
+  }
+  weather.setActive(kind === 'storm');
+}
 
 const state = {
   health: 100,
@@ -307,6 +364,10 @@ addEventListener('keydown', (e) => {
     if ((e.code === 'Enter' || e.code === 'Space') && !e.repeat) cardGo();
     return;
   }
+  if (e.code === 'KeyO' && !e.repeat) {
+    if (mode === 'play' || mode === 'photo') { togglePhoto(); return; }
+  }
+  if (mode === 'photo') return;
   if (mode === 'paused') return;
   if (mode === 'play' && !e.repeat) {
     if (e.code === 'KeyV') game.toggleFlaps();
@@ -359,6 +420,7 @@ const ui = {
   lock: document.getElementById('lock'),
   radio: document.getElementById('radio'),
   radioText: document.getElementById('radioText'),
+  radioWho: document.getElementById('radioWho'),
   flareBtnCnt: document.getElementById('flareBtnCnt'),
   pauseBtn: document.getElementById('pauseBtn'),
   pause: document.getElementById('pause'),
@@ -366,6 +428,11 @@ const ui = {
   quitBtn: document.getElementById('quitBtn'),
   soundBtn: document.getElementById('soundBtn'),
   qualityBtn: document.getElementById('qualityBtn'),
+  photoBtn: document.getElementById('photoBtn'),
+  photoBar: document.getElementById('photoBar'),
+  photoSave: document.getElementById('photoSave'),
+  photoExit: document.getElementById('photoExit'),
+  flash: document.getElementById('flash'),
   card: document.getElementById('card'),
   cardKicker: document.getElementById('cardKicker'),
   cardTitle: document.getElementById('cardTitle'),
@@ -390,6 +457,9 @@ ui.qualityBtn.addEventListener('click', () => {
   writeSave();
   paintSettings();
 });
+ui.photoBtn.addEventListener('click', () => togglePhoto());
+ui.photoExit.addEventListener('click', () => togglePhoto(false));
+ui.photoSave.addEventListener('click', () => { photoShot = true; });
 
 function setSound(on) {
   save.sound = !!on;
@@ -415,7 +485,7 @@ function updateBestLine() {
   ui.freshBtn.classList.toggle('hidden', !(save.mission > 0));
 }
 
-const PLACES = { port: 'SOUTH HARBOUR', west: 'WEST CITY', airbase: 'AIRBASE', base: 'RADAR BASE', air: 'IN THE AIR' };
+const PLACES = { port: 'SOUTH HARBOUR', west: 'WEST CITY', airbase: 'AIRBASE', base: 'RADAR BASE', air: 'IN THE AIR', city: 'THE CITY' };
 
 // The card before a mission: the goal, the place and what you win.
 function showBrief() {
@@ -537,6 +607,8 @@ function startGame(fromStart = false) {
   for (const m of missiles) { m.alive = false; m.mesh.visible = false; }
   particles.clear();
   if (physics) physics.reset();
+  hostiles.reset();
+  cine = null;
 
   ui.start.classList.add('hidden');
   ui.over.classList.add('hidden');
@@ -593,9 +665,12 @@ const game = createGame({
   airbase: world.airbase,
   base: world.base,
   sound,
+  hostiles,
+  onCinematic: (pos, scale) => startCinematic(pos, scale),
   onMissionComplete: (info) => showMedal(info),
-  radio: (text) => {
+  radio: (text, who = 'CONTROL') => {
     if (mode !== 'play' && mode !== 'brief') return;
+    if (ui.radioWho) ui.radioWho.textContent = who;
     ui.radioText.textContent = text;
     ui.radio.classList.add('on');
     radioTimer = 4;
@@ -606,12 +681,83 @@ const game = createGame({
 updateBestLine();
 paintSettings();
 
+// ------------------------------------------------------- photo mode + kill cam
+const photo = { yaw: 0, pitch: 0.18, dist: 130 };
+let photoShot = false;
+let cine = null;
+
+// A short cinematic for a big kill: the camera swings around the blast while
+// the game runs in slow motion.
+function startCinematic(pos, scale) {
+  if (cine || mode !== 'play') return;
+  cine = { pos: pos.clone(), t: 0, dur: 1.5 + Math.min(0.8, scale * 0.35) };
+}
+
+function togglePhoto(force) {
+  const want = force === undefined ? mode !== 'photo' : force;
+  if (!want) {
+    if (mode !== 'photo') return;
+    mode = 'play';
+    ui.photoBar.classList.add('hidden');
+    ui.hud.classList.remove('hidden');
+    ui.touch.classList.toggle('hidden', !useTouchUI);
+    keys.clear();
+    return;
+  }
+  if (mode !== 'play') return;
+  mode = 'photo';
+  keys.clear();
+  const off = camera.position.clone().sub(jet.group.position);
+  photo.dist = Math.max(34, Math.min(420, off.length()));
+  photo.yaw = Math.atan2(off.x, off.z);
+  photo.pitch = Math.asin(Math.max(-1, Math.min(1, off.y / Math.max(1, off.length()))));
+  ui.hud.classList.add('hidden');
+  ui.touch.classList.add('hidden');
+  ui.pause.classList.add('hidden');
+  ui.photoBar.classList.remove('hidden');
+}
+
+const photoPos = new THREE.Vector3();
+function updatePhotoCamera(dt) {
+  const spin = ((keys.has('ArrowLeft') || keys.has('KeyA')) ? 1 : 0) - ((keys.has('ArrowRight') || keys.has('KeyD')) ? 1 : 0);
+  const lift = ((keys.has('ArrowUp') || keys.has('KeyW')) ? 1 : 0) - ((keys.has('ArrowDown') || keys.has('KeyS')) ? 1 : 0);
+  photo.yaw += (spin * 1.1 + 0.1) * dt;
+  photo.pitch = Math.max(-0.5, Math.min(1.15, photo.pitch + lift * 0.7 * dt));
+  photoPos.set(
+    Math.cos(photo.pitch) * Math.sin(photo.yaw),
+    Math.sin(photo.pitch),
+    Math.cos(photo.pitch) * Math.cos(photo.yaw)
+  ).multiplyScalar(photo.dist).add(jet.group.position);
+  camera.position.lerp(photoPos, 1 - Math.exp(-dt * 6));
+  camera.up.set(0, 1, 0);
+  camera.lookAt(jet.group.position);
+  camera.fov += (46 - camera.fov) * (1 - Math.exp(-dt * 4));
+  camera.updateProjectionMatrix();
+}
+
 // ------------------------------------------------------------------ camera
 const camGoal = new THREE.Vector3();
 const camLook = new THREE.Vector3();
 const kickDir = new THREE.Vector3();
 
 function updateCamera(dt) {
+  if (cine) {
+    cine.t += dt;
+    const k = Math.min(1, cine.t / cine.dur);
+    const a = cine.t * 1.6;
+    const r = 210 - k * 90;
+    camera.position.set(
+      cine.pos.x + Math.cos(a) * r,
+      cine.pos.y + 55 + k * 40,
+      cine.pos.z + Math.sin(a) * r
+    );
+    camera.up.set(0, 1, 0);
+    camera.lookAt(cine.pos);
+    camera.fov += (56 - camera.fov) * (1 - Math.exp(-dt * 6));
+    camera.updateProjectionMatrix();
+    if (k >= 1) cine = null;
+    return;
+  }
   camGoal.set(0, 4.4, 23).applyQuaternion(jet.group.quaternion).add(jet.group.position);
   camera.position.lerp(camGoal, 1 - Math.exp(-dt * 4.5));
 
@@ -786,30 +932,59 @@ function tick() {
     game.updateFlight(dt);
     updateHud(rawDt);
     res.adapt(rawDt);
+  } else if (mode === 'photo') {
+    updatePhotoCamera(rawDt);
   } else if (mode === 'over') {
     // over: the camera holds still, the explosion plays out
     jet.group.position.y -= 40 * dt;
   }
   // brief, medal and paused freeze the jet, but the world keeps moving
 
-  if (mode !== 'over') game.emitExhaust(dt);
-
-  game.updateDrones(dt);
-  if (mode === 'play') {
-    game.updateEnemies(dt);
-    game.updateMissions();
-  }
-  game.updateMissiles(dt);
-  game.updateFlares(dt);
-  game.updateFx(rawDt);
   sound.engine(fx.throttle, state.speed);
-  cityFx();
-  jet.setControls(fx.rudder, fx.flap);
-  particles.update(dt);
-  if (physics && mode !== 'menu') physics.update(dt);
-  world.update(elapsed, camera, jet.group.position, rawDt);
-  jet.update(elapsed);
-  updateCamera(rawDt);
+
+  // Photo mode freezes the world: the picture stands still and the frame costs
+  // less than a normal one, which matters on a phone.
+  if (mode !== 'photo') {
+    if (mode !== 'over') game.emitExhaust(dt);
+
+    game.updateDrones(dt);
+    if (mode === 'play') {
+      game.updateEnemies(dt);
+      game.updateMissions();
+      hostiles.update(dt, {
+        jetPos: jet.group.position,
+        particles,
+        sound,
+        damage: (amount, text) => game.damagePlayer(amount, text),
+      });
+    } else {
+      hostiles.cull(jet.group.position);
+    }
+    game.updateMissiles(dt);
+    game.updateFlares(dt);
+    game.updateFx(rawDt);
+    cityFx();
+    jet.setControls(fx.rudder, fx.flap);
+    particles.update(dt);
+    if (physics && mode !== 'menu') physics.update(dt);
+    world.update(elapsed, camera, jet.group.position, rawDt);
+    jet.update(elapsed);
+    updateCamera(rawDt);
+  }
+
+  // daylight, night raid or storm run, chosen by the current mission
+  const mm = game.mission;
+  applyEnv(mode === 'menu' ? 'day' : (mm.night ? 'night' : mm.storm ? 'storm' : 'day'));
+  // world.update resets the fog base each frame, so add the palette offset back
+  scene.fog.density += ENV[envKind].fogD - 0.000032;
+  const strike = weather.update(rawDt, camera, () => sound.thunder());
+  if (strike > 0.001) {
+    ui.flash.style.opacity = String(Math.min(0.55, strike * 0.5));
+    hemi.intensity = ENV[envKind].hemi + strike * 1.6;
+  } else if (ui.flash.style.opacity !== '0') {
+    ui.flash.style.opacity = '0';
+    hemi.intensity = ENV[envKind].hemi;
+  }
 
   if (sunLight.castShadow && mode !== 'menu') {
     sunLight.target.position.copy(jet.group.position);
@@ -834,6 +1009,20 @@ function tick() {
   const sunVisible = sunProjected.z < 1 && Math.abs(sunProjected.x) < 1.6 && Math.abs(sunProjected.y) < 1.6;
 
   post.render(sunScreen, sunVisible, elapsed, state.speed);
+
+  // Photo mode: grab the frame in this same tick, before the browser clears it.
+  if (photoShot) {
+    photoShot = false;
+    try {
+      const url = canvas.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `skyforge-${Date.now()}.png`;
+      a.click();
+    } catch (err) {
+      if (mode === 'photo') showWarn('IMAGE NOT SAVED', 1.6);
+    }
+  }
 }
 
 addEventListener('resize', () => res.onResize());
@@ -843,5 +1032,8 @@ tick();
 // expose for quick console checks
 window.__skyforge = {
   scene, camera, renderer, state, jet, game, world, enemies, drones,
+  weather, hostiles, applyEnv, togglePhoto,
   get physics() { return physics; },
+  get mode() { return mode; },
+  get cinematic() { return !!cine; },
 };
