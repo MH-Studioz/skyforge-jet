@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { createWorld, createSky, terrainHeight, SUN_DIR, CITY } from './world.js?v=4';
-import { buildJet, ParticleField, makeDrone, makeMissile } from './jet.js?v=4';
-import { createGame } from './game.js?v=4';
-import { createPost } from './post.js?v=4';
-import { createPhysics } from './physics.js?v=4';
-import { createAdaptiveResolution } from './scale.js?v=4';
-import { createTouchInput } from './touch.js?v=4';
+import { createWorld, createSky, terrainHeight, SUN_DIR, CITY } from './world.js?v=5';
+import { buildJet, ParticleField, makeDrone, makeMissile } from './jet.js?v=5';
+import { createGame } from './game.js?v=5';
+import { createPost } from './post.js?v=5';
+import { createPhysics } from './physics.js?v=5';
+import { createAdaptiveResolution } from './scale.js?v=5';
+import { createTouchInput } from './touch.js?v=5';
 
 // ---------------------------------------------------------------- renderer
 // Phones get a lower pixel cap and a resolution scaler that adapts to the
@@ -88,6 +88,8 @@ const state = {
   health: 100,
   score: 0,
   missiles: 6,
+  flares: 16,
+  flaps: false,
   cannonCd: 0,
   missileCd: 0,
   speed: 215,
@@ -97,6 +99,7 @@ const fx = {
   shake: 0, throttle: 0, gLoad: 0,
   slow: 0, slowScale: 1,
   kick: 0, kickPos: new THREE.Vector3(),
+  rudder: 0, flap: 0,
 };
 
 const DRONE_COUNT = 8;
@@ -150,12 +153,21 @@ addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (mode !== 'play' && (e.code === 'Enter' || e.code === 'Space')) startGame();
   else if (e.code === 'KeyR') startGame();
+  if (mode === 'play' && !e.repeat) {
+    if (e.code === 'KeyV') game.toggleFlaps();
+    else if (e.code === 'KeyG') game.launchFlares();
+  }
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 
 // ----------------------------------------------------------- touch input
-const touchIn = createTouchInput({ canvas, fireMissile: () => game.fireMissile() });
+const touchIn = createTouchInput({
+  canvas,
+  fireMissile: () => game.fireMissile(),
+  toggleFlaps: () => game.toggleFlaps(),
+  launchFlares: () => game.launchFlares(),
+});
 
 // ------------------------------------------------------------------- HUD
 const ui = {
@@ -166,6 +178,8 @@ const ui = {
   mach: document.getElementById('mach'),
   alt: document.getElementById('alt'),
   msl: document.getElementById('msl'),
+  flares: document.getElementById('flares'),
+  flapl: document.getElementById('flapl'),
   score: document.getElementById('score'),
   hullbar: document.getElementById('hullbar'),
   hullWrap: document.querySelector('.bar'),
@@ -182,6 +196,8 @@ function startGame() {
   state.health = 100;
   state.score = 0;
   state.missiles = 6;
+  state.flares = 16;
+  state.flaps = false;
   state.cannonCd = 0;
   state.missileCd = 0;
   state.speed = 215;
@@ -190,6 +206,8 @@ function startGame() {
   fx.slowScale = 1;
   fx.kick = 0;
   fx.gLoad = 0;
+  fx.rudder = 0;
+  fx.flap = 0;
 
   resetJet();
 
@@ -220,7 +238,7 @@ function showWarn(text, seconds = 1.2) {
 
 // ------------------------------------------------------------- simulation
 const game = createGame({
-  jet, particles, drones, missiles, state, keys, touchIn, fx,
+  scene, jet, particles, drones, missiles, state, keys, touchIn, fx,
   debris: (pos, scale) => { if (physics) physics.burst(pos, scale); },
   getElapsed: () => elapsed,
   getMode: () => mode,
@@ -278,6 +296,8 @@ function updateHud(dt) {
   ui.alt.textContent = String(Math.round(jet.group.position.y));
   ui.score.textContent = String(state.score);
   ui.msl.textContent = String(state.missiles);
+  if (ui.flares) ui.flares.textContent = String(state.flares);
+  if (ui.flapl) ui.flapl.classList.toggle('on', state.flaps);
 
   const h = Math.max(0, state.health);
   ui.hullbar.style.width = `${h}%`;
@@ -334,6 +354,8 @@ function tick() {
 
   game.updateDrones(dt);
   game.updateMissiles(dt);
+  game.updateFlares(dt);
+  jet.setControls(fx.rudder, fx.flap);
   particles.update(dt);
   if (physics && mode !== 'menu') physics.update(dt);
   world.update(elapsed, camera, jet.group.position);
