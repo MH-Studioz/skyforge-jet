@@ -2,7 +2,7 @@
 // model reads, so the same code runs on a desktop and a phone.
 
 export function createTouchInput(opts) {
-  const { canvas, fireMissile } = opts;
+  const { canvas, fireMissile, toggleFlaps, launchFlares } = opts;
   const touchIn = { pitch: 0, roll: 0, fire: false, boost: false };
 
   const stick = document.getElementById('stick');
@@ -52,6 +52,8 @@ export function createTouchInput(opts) {
   bindHold('btnFire', () => { touchIn.fire = true; }, () => { touchIn.fire = false; });
   bindHold('btnBoost', () => { touchIn.boost = true; }, () => { touchIn.boost = false; });
   bindHold('btnMsl', () => fireMissile(), () => {});
+  bindHold('btnFlap', () => toggleFlaps(), () => {});
+  bindHold('btnFlare', () => launchFlares(), () => {});
 
   document.addEventListener('touchmove', (e) => {
     if (e.target === canvas) e.preventDefault();
