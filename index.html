@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#05080d" />
 <meta name="mobile-web-app-capable" content="yes" />
 <title>SKYFORGE — Fighter Jet</title>
-<link rel="stylesheet" href="./src/style.css?v=6" />
+<link rel="stylesheet" href="./src/style.css?v=9" />
 </head>
 <body>
 <canvas id="scene"></canvas>
@@ -19,6 +19,14 @@
     <div class="stat"><span class="k">SPD</span><b id="spd">0</b><span class="u">km/h · M<b id="mach">0.63</b></span></div>
     <div class="stat"><span class="k">ALT</span><b id="alt">0</b><span class="u">m</span></div>
     <div class="stat small"><span class="k">MSL</span><b id="msl">6</b><span class="u">FLR <b id="flares">16</b></span></div>
+
+    <div class="mission">
+      <div class="mlbl"><span id="missionCount">M1 · 0 DONE</span></div>
+      <div id="missionText">SHOOT DOWN 3 DRONES</div>
+      <div id="missionHint">Drones circle the coast near your start.</div>
+      <div class="mbar"><i id="missionProg"></i></div>
+      <div id="waypoint">TARGET</div>
+    </div>
   </div>
 
   <div class="hud-tr">
@@ -29,9 +37,17 @@
   <div class="hud-bl">
     <div class="lbl">HULL <span id="flapl" class="lamp">FLAPS</span></div>
     <div class="bar"><i id="hullbar"></i></div>
+    <div class="lbl elbl">BOOST ENERGY</div>
+    <div class="bar" id="energywrap"><i id="energybar"></i></div>
   </div>
 
   <div id="warn" class="warn"></div>
+
+  <div id="missionBanner">
+    <div id="bannerTitle">MISSION 1 OF 6</div>
+    <div id="bannerText">SHOOT DOWN 3 DRONES</div>
+  </div>
+
   <div class="crosshair"><span></span><span></span></div>
 </div>
 
@@ -40,20 +56,26 @@
   <div class="panel">
     <div class="kicker">BROWSER FLIGHT · WEBGL · RAPIER PHYSICS</div>
     <h1>SKYFORGE</h1>
-    <p class="sub">Fly a fighter jet over an endless procedurally generated coast. Hunt the drones. Do not hit the ground.</p>
+    <p class="sub">Fly missions over a coast at war. Shoot drones and enemy jets. Bomb the harbour and the west city. Your afterburner runs on energy: it drains, then refills.</p>
+
+    <div class="brief">
+      <div class="blbl">YOUR MISSIONS</div>
+      <div class="brow"><b>1</b> Shoot down 3 drones over the coast</div>
+      <div class="brow"><b>2</b> Hit 8 targets at the south harbour</div>
+      <div class="brow"><b>3</b> Shoot down 3 enemy jets</div>
+      <div class="brow"><b>4</b> Level 5 blocks in the west city</div>
+      <div class="brow"><b>5</b> Wreck the airbase: 5 targets</div>
+      <div class="brow"><b>6</b> Destroy the radar base: 6 targets</div>
+      <div class="bnote">A marker shows your target. Finish a mission to earn score, missiles and flares.</div>
+    </div>
 
     <div class="grid">
-      <div>1 · PBR jet</div>
-      <div>2 · Ridged fractal terrain</div>
-      <div>3 · Procedural foliage</div>
-      <div>4 · Particle simulation</div>
-      <div>5 · Procedural city</div>
-      <div>6 · Ocean reflections</div>
-      <div>7 · Ocean wave spectrum</div>
-      <div>8 · Ray-marched vapor</div>
-      <div>9 · Volumetric clouds</div>
-      <div>10 · God rays</div>
-      <div>11 · Anamorphic lens</div>
+      <div>Boost energy: limited, refills</div>
+      <div>Enemy jets hunt you</div>
+      <div>Two cities, harbour, two bases</div>
+      <div>Cannon, missiles, flares</div>
+      <div>Sound on by default · M mutes</div>
+      <div>Free flight: go anywhere</div>
     </div>
 
     <div class="keys desk">
@@ -99,6 +121,7 @@
     <div class="kicker">FLIGHT OVER</div>
     <h2>YOU WENT DOWN</h2>
     <div class="final">SCORE <b id="finalScore">0</b></div>
+    <div class="final small">MISSIONS DONE <b id="finalMissions">0</b></div>
     <button id="againBtn">FLY AGAIN</button>
     <div class="hint desk">Press R or ENTER</div>
     <div class="hint touchkeys">Tap FLY AGAIN</div>
@@ -114,6 +137,6 @@
   }
 }
 </script>
-<script type="module" src="./src/main.js?v=6"></script>
+<script type="module" src="./src/main.js?v=9"></script>
 </body>
 </html>
