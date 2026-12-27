@@ -205,6 +205,58 @@ const motionShader = {
     }`,
 };
 
+// Cinematic grade: warm highlights and cool shadows, a little chromatic
+// aberration at the frame edge, a vignette and fine film grain. One pass.
+const gradeShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uVignette: { value: 0.42 },
+    uGrain: { value: 0.02 },
+    uSat: { value: 1.14 },
+    uAberration: { value: 0.0016 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform float uVignette;
+    uniform float uGrain;
+    uniform float uSat;
+    uniform float uAberration;
+    varying vec2 vUv;
+
+    float hash21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+    void main() {
+      vec2 dir = vUv - 0.5;
+      vec2 ab = dir * uAberration;
+      vec3 col = vec3(
+        texture2D(tDiffuse, vUv + ab).r,
+        texture2D(tDiffuse, vUv).g,
+        texture2D(tDiffuse, vUv - ab).b);
+
+      float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+
+      // split tone: shadows lean blue, highlights lean warm
+      vec3 cool = vec3(0.93, 1.00, 1.07);
+      vec3 warm = vec3(1.06, 1.00, 0.91);
+      col *= mix(cool, warm, smoothstep(0.08, 0.95, luma));
+
+      col = mix(vec3(luma), col, uSat);
+
+      float vig = 1.0 - uVignette * pow(clamp(length(dir) * 1.25, 0.0, 1.0), 2.6);
+      col *= vig;
+
+      float g = hash21(vUv * 1024.0 + fract(uTime * 7.3) * 91.7) - 0.5;
+      col += g * uGrain;
+
+      gl_FragColor = vec4(col, 1.0);
+    }`,
+};
+
 export function createPost(renderer, scene, camera, opts = {}) {
   const low = !!opts.low;
   const size = renderer.getSize(new THREE.Vector2());
@@ -256,6 +308,12 @@ export function createPost(renderer, scene, camera, opts = {}) {
   const bloom = new UnrealBloomPass(new THREE.Vector2(size.x * (low ? 0.3 : 1), size.y * (low ? 0.3 : 1)), low ? 0.34 : 0.5, 0.62, low ? 1.2 : 0.95);
   composer.addPass(bloom);
 
+  const gradePass = new ShaderPass(gradeShader);
+  gradePass.uniforms.uVignette.value = low ? 0.3 : 0.42;
+  gradePass.uniforms.uGrain.value = low ? 0.01 : 0.02;
+  gradePass.uniforms.uAberration.value = low ? 0 : 0.0016;
+  composer.addPass(gradePass);
+
   composer.addPass(new OutputPass());
 
   const aspect = () => size.x / size.y;
@@ -275,6 +333,7 @@ export function createPost(renderer, scene, camera, opts = {}) {
       godPass.uniforms.uStrength.value = sunVisible ? 0.22 : 0;
       godPass.uniforms.uTime.value = elapsed;
       godPass.uniforms.uAspect.value = aspect();
+      gradePass.uniforms.uTime.value = elapsed;
 
       if (flarePass) {
         const d = Math.hypot(sunScreen.x - 0.5, sunScreen.y - 0.5);
