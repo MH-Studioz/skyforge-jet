@@ -402,7 +402,7 @@ function createTerrain(low) {
     // the port apron sits on gravel, not on beach sand
     const dh = Math.hypot(x - HARBOR.x, z - HARBOR.z);
     if (dh < 1400) c.lerp(yard, (1 - dh / 1400) * 0.85);
-    c.offsetHSL(0, 0, (hash2(x * 0.01, z * 0.01) - 0.5) * 0.05);
+    c.offsetHSL((hash2(x * 0.0025, z * 0.0025) - 0.5) * 0.05, 0, (hash2(x * 0.01, z * 0.01) - 0.5) * 0.08);
 
     colors[i * 3] = c.r;
     colors[i * 3 + 1] = c.g;
@@ -524,68 +524,88 @@ function createFoliage(low) {
 // Facade sheets drawn in code: floors, mullions, blinds, lit rooms, grime.
 // Three styles keep the skyline from looking like one repeated tower.
 function facadeTexture(seed, style) {
-  const S = 128;
+  const S = 256;
   const cv = document.createElement('canvas');
   cv.width = cv.height = S;
   const g = cv.getContext('2d');
   const rand = rng(seed);
 
-  const GRID_X = style === 2 ? 8 : 10;
-  const GRID_Y = 12;
+  const GRID_X = style === 2 ? 7 : 9;
+  const GRID_Y = 16;
   const cw = S / GRID_X;
   const ch = S / GRID_Y;
 
-  g.fillStyle = style === 1 ? '#b7ae9e' : style === 2 ? '#5f6772' : '#99a5b3';
+  g.fillStyle = style === 1 ? '#b3a998' : style === 2 ? '#5a626d' : '#939fac';
   g.fillRect(0, 0, S, S);
 
-  // concrete grain
-  for (let i = 0; i < 900; i++) {
-    g.fillStyle = `rgba(0,0,0,${0.015 + rand() * 0.045})`;
-    g.fillRect(rand() * S, rand() * S, 1 + rand() * 2, 1 + rand() * 2);
-  }
-  // rain streaks down the wall
-  for (let i = 0; i < 24; i++) {
-    const x = rand() * S;
-    const grd = g.createLinearGradient(x, 0, x, S);
-    grd.addColorStop(0, 'rgba(24,30,38,0.16)');
-    grd.addColorStop(1, 'rgba(24,30,38,0)');
-    g.fillStyle = grd;
-    g.fillRect(x, 0, 1 + rand() * 3, S);
-  }
+  // soft vertical shading: brighter at the top, dirtier near the street
+  const vg = g.createLinearGradient(0, 0, 0, S);
+  vg.addColorStop(0, 'rgba(255,255,255,0.08)');
+  vg.addColorStop(0.55, 'rgba(255,255,255,0)');
+  vg.addColorStop(1, 'rgba(12,16,22,0.18)');
+  g.fillStyle = vg;
+  g.fillRect(0, 0, S, S);
 
   for (let y = 0; y < GRID_Y; y++) {
-    // floor slab
-    g.fillStyle = 'rgba(16,20,26,0.30)';
-    g.fillRect(0, y * ch + ch - 1.6, S, 1.6);
+    const fy = y * ch;
+    // spandrel band under each floor
+    g.fillStyle = 'rgba(20,24,30,0.42)';
+    g.fillRect(0, fy, S, ch * 0.15);
+    g.fillStyle = 'rgba(255,255,255,0.07)';
+    g.fillRect(0, fy + ch * 0.15, S, 1);
+
     for (let x = 0; x < GRID_X; x++) {
-      const px = x * cw + 1.4;
-      const py = y * ch + 1.7;
-      const w = cw - 2.8;
-      const h = ch - 3.6;
+      const wx = x * cw + cw * 0.16;
+      const wy = fy + ch * 0.26;
+      const ww = cw * 0.68;
+      const wh = ch * 0.60;
       const r = rand();
-      g.fillStyle = style === 2 ? '#26313d' : '#31445a';
-      g.fillRect(px, py, w, h);
-      if (r < 0.3) {
-        g.fillStyle = rand() < 0.72
-          ? `rgba(255,212,148,${0.5 + rand() * 0.45})`
-          : `rgba(178,222,255,${0.45 + rand() * 0.4})`;
-        g.fillRect(px, py, w, h);
-      } else if (r < 0.46) {
-        g.fillStyle = 'rgba(252,238,206,0.34)';   // half-closed blinds
-        g.fillRect(px, py, w, h * 0.45);
+
+      // glass: sky reflection at the top, dark room below
+      const gg = g.createLinearGradient(0, wy, 0, wy + wh);
+      if (r < 0.13) {
+        gg.addColorStop(0, '#ffedc4');
+        gg.addColorStop(1, '#dfa560');
+      } else if (r < 0.22) {
+        gg.addColorStop(0, '#e2f2ff');
+        gg.addColorStop(1, '#7fa6c4');
+      } else {
+        // unlit glass stays dark, so the lit rooms carry the sparkle
+        const sky = style === 2 ? 34 : 44;
+        gg.addColorStop(0, `rgb(${sky + 34},${sky + 44},${sky + 58})`);
+        gg.addColorStop(0.5, `rgb(${sky + 6},${sky + 12},${sky + 22})`);
+        gg.addColorStop(1, `rgb(${sky - 10},${sky - 4},${sky + 8})`);
       }
-      g.fillStyle = 'rgba(255,255,255,0.20)';     // sky reflection on glass
-      g.fillRect(px, py, w * 0.42, 1.4);
-      g.strokeStyle = 'rgba(10,14,20,0.75)';
-      g.lineWidth = 1;
-      g.strokeRect(px - 0.5, py - 0.5, w + 1, h + 1);
+      g.fillStyle = gg;
+      g.fillRect(wx, wy, ww, wh);
+
+      // half-pulled blind
+      if (r > 0.64 && r < 0.72) {
+        g.fillStyle = 'rgba(242,234,216,0.48)';
+        g.fillRect(wx, wy, ww, wh * 0.4);
+      }
+
+      // frame and a thin highlight on the head of the glass
+      g.strokeStyle = 'rgba(18,22,28,0.55)';
+      g.lineWidth = Math.max(1, cw * 0.06);
+      g.strokeRect(wx, wy, ww, wh);
+      g.fillStyle = 'rgba(255,255,255,0.12)';
+      g.fillRect(wx, wy, ww, Math.max(1, ch * 0.05));
     }
+  }
+
+  // short grime runs under some sills, not random speckle
+  for (let i = 0; i < 70; i++) {
+    const x = Math.floor(rand() * GRID_X) * cw + cw * 0.5;
+    const y = Math.floor(rand() * GRID_Y) * ch + ch * 0.86;
+    g.fillStyle = `rgba(26,30,36,${0.05 + rand() * 0.07})`;
+    g.fillRect(x, y, 1.5 + rand() * 2, ch * (0.12 + rand() * 0.35));
   }
 
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   return t;
 }
 
@@ -702,8 +722,8 @@ function createCity(site = CITY) {
       metalness: 0.42,
       roughness: 0.5,
       envMapIntensity: 1.1,
-      emissive: new THREE.Color(0x1b2634),
-      emissiveIntensity: 0.5,
+      emissive: new THREE.Color(0x24303f),
+      emissiveIntensity: 0.6,
     });
 
     const mesh = new THREE.InstancedMesh(geo, mat, list.length);
@@ -714,12 +734,14 @@ function createCity(site = CITY) {
       b.health = 100;
       b.char = 0;
       b.fall = -1;
-      b.shade = 0.72 + ((i * 37) % 29) / 100;
+      b.shade = 0.68 + ((i * 37) % 29) / 100;
       p.set(b.x, CITY.y - 8, b.z);
       s.set(b.w, b.h, b.d);
       m.compose(p, q, s);
       mesh.setMatrixAt(i, m);
-      tint.setRGB(b.shade, b.shade * 0.98, b.shade * 0.95);
+      // a little hue spread, so the skyline is not one flat grey
+      const hue = hash2(b.x * 0.013, b.z * 0.017);
+      tint.setRGB(b.shade * (0.94 + hue * 0.12), b.shade * (0.97 + hue * 0.04), b.shade * (1.05 - hue * 0.1));
       mesh.setColorAt(i, tint);
       if (b.h > 250) tops.push({ x: b.x, y: CITY.y - 8 + b.h + 7, z: b.z });
     });
@@ -744,6 +766,41 @@ function createCity(site = CITY) {
   });
   roofMesh.instanceMatrix.needsUpdate = true;
   group.add(roofMesh);
+
+  // Rooftop clutter: AC units, vents and antenna masts on the tallest towers.
+  // Small boxes break the outline of a plain slab and add scale to the city.
+  const propMat = new THREE.MeshStandardMaterial({ color: 0x8a929a, roughness: 0.76, metalness: 0.28 });
+  const propGeo = new THREE.BoxGeometry(1, 1, 1);
+  const props = [];
+  for (const b of blocks) {
+    const n = 1 + Math.floor(Math.abs(hash2(b.x * 0.7, b.z * 0.3)) * 3);
+    for (let k = 0; k < n; k++) {
+      props.push({
+        b,
+        dx: (hash2(b.x * 0.11 + k, b.z * 0.07) - 0.5) * b.w * 0.55,
+        dz: (hash2(b.z * 0.09 + k * 2.3, b.x * 0.13) - 0.5) * b.d * 0.55,
+        w: 8 + hash2(k * 1.7, b.x * 0.01) * 15,
+        h: 5 + hash2(b.z * 0.01, k * 2.1) * 8,
+        d: 8 + hash2(b.x * 0.02, k) * 15,
+      });
+    }
+    if (b.h > 210) {
+      props.push({ b, dx: b.w * 0.18, dz: -b.d * 0.15, w: 2.2, h: 26 + hash2(b.x, b.z) * 36, d: 2.2 });
+    }
+  }
+  const propMesh = new THREE.InstancedMesh(propGeo, propMat, props.length);
+  propMesh.frustumCulled = false;
+  props.forEach((pr, i) => {
+    pr.i = i;
+    if (!pr.b.propIdx) pr.b.propIdx = [];
+    pr.b.propIdx.push(i);
+    p.set(pr.b.x + pr.dx, CITY.y - 8 + pr.b.h + pr.h * 0.5, pr.b.z + pr.dz);
+    s.set(pr.w, pr.h, pr.d);
+    m.compose(p, q, s);
+    propMesh.setMatrixAt(i, m);
+  });
+  propMesh.instanceMatrix.needsUpdate = true;
+  group.add(propMesh);
 
   const beacons = makeBeacons(tops);
   group.add(beacons.points);
@@ -811,6 +868,18 @@ function createCity(site = CITY) {
     return false;
   }
 
+  // Rooftop clutter must not hang in the air when its block comes down.
+  function hideProps(b) {
+    if (!b.propIdx) return;
+    for (const i of b.propIdx) {
+      p.set(b.x, CITY.y - 8, b.z);
+      s.set(0.0001, 0.0001, 0.0001);
+      m.compose(p, q, s);
+      propMesh.setMatrixAt(i, m);
+    }
+    propMesh.instanceMatrix.needsUpdate = true;
+  }
+
   function update(dt) {
     for (let i = burns.length - 1; i >= 0; i--) {
       const b = burns[i];
@@ -819,6 +888,7 @@ function createCity(site = CITY) {
     for (const b of blocks) {
       if (b.fall < 0) continue;
       if (b.afterH === undefined) b.afterH = b.h;
+      if (!b.propsGone) { b.propsGone = true; hideProps(b); }
       b.fall += dt;
       const t = Math.min(1, b.fall / 2.2);
       const ease = t * t;
