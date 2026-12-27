@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import { createWorld, createSky, terrainHeight, SUN_DIR, CITY } from './world.js?v=22';
-import { buildJet, ParticleField, makeDrone, makeMissile, makeEnemy, glowSprite } from './jet.js?v=22';
-import { createSound } from './sound.js?v=22';
-import { createGame } from './game.js?v=22';
-import { createPost } from './post.js?v=22';
-import { createPhysics } from './physics.js?v=22';
-import { createAdaptiveResolution } from './scale.js?v=22';
-import { createTouchInput } from './touch.js?v=22';
-import { createWeather } from './weather.js?v=22';
-import { createHostiles } from './hostiles.js?v=22';
+import { createWorld, createSky, terrainHeight, SUN_DIR, CITY } from './world.js?v=25';
+import { buildJet, ParticleField, makeDrone, makeMissile, makeEnemy, glowSprite } from './jet.js?v=25';
+import { createSound } from './sound.js?v=25';
+import { createGame } from './game.js?v=25';
+import { createPost } from './post.js?v=25';
+import { createPhysics } from './physics.js?v=25';
+import { createAdaptiveResolution } from './scale.js?v=25';
+import { createTouchInput } from './touch.js?v=25';
+import { createWeather } from './weather.js?v=25';
+import { createHostiles } from './hostiles.js?v=25';
 
 // ---------------------------------------------------------------- renderer
 // Phones get a lower pixel cap and a resolution scaler that adapts to the
@@ -153,6 +153,7 @@ if (!isSmall) createPhysics({
 
 // ------------------------------------------------------------------ state
 let mode = 'menu';           // menu | brief | play | paused | medal | over
+let freeFly = false;         // no mission goal, just fly and shoot
 let elapsed = 0;
 let warnTimer = 0;
 let radioTimer = 0;
@@ -194,9 +195,9 @@ scene.add(goalMark);
 // Three palettes. Night lifts the city windows and cools the light; the storm
 // brings rain, thicker fog and lightning.
 const ENV = {
-  day: { sun: 3.1, sunColor: 0xfff2da, hemi: 0.45, sky: 0xa9caf0, ground: 0x2b3a26, expo: 1.02, fog: 0xb3cbe0, fogD: 0.000032, zenith: 0x173a72, horizon: 0xadc8e0, sunTint: 0xffe3b4, windows: 0.6, wall: 0xffffff, emissive: 0x24303f, envI: 1, cloudLit: 0xfff2df, cloudShadow: 0x7d94ad },
-  night: { sun: 0.2, sunColor: 0x9db4e8, hemi: 0.1, sky: 0x24314c, ground: 0x080c14, expo: 1.05, fog: 0x0c1524, fogD: 0.00005, zenith: 0x03060e, horizon: 0x0e1c30, sunTint: 0xc8d8ff, windows: 1.5, wall: 0x2b3a52, emissive: 0xffffff, envI: 0.25, cloudLit: 0x33405c, cloudShadow: 0x141c2b },
-  storm: { sun: 1.0, sunColor: 0xcdd6e4, hemi: 0.34, sky: 0x74828f, ground: 0x232b26, expo: 0.98, fog: 0x8d99a4, fogD: 0.0001, zenith: 0x2b3543, horizon: 0x68737d, sunTint: 0xe8eef6, windows: 1.2, wall: 0xffffff, emissive: 0x24303f, envI: 0.6, cloudLit: 0x9aa4af, cloudShadow: 0x4e5762 },
+  day: { sun: 3.1, sunColor: 0xfff2da, hemi: 0.45, sky: 0xa9caf0, ground: 0x2b3a26, expo: 1.02, fog: 0xb3cbe0, fogD: 0.000032, zenith: 0x173a72, horizon: 0xadc8e0, sunTint: 0xffe3b4, windows: 0.6, wall: 0xffffff, emissive: 0x24303f, envI: 1, cloudLit: 0xfff2df, cloudShadow: 0x7d94ad, atmo: 1, cloudDens: 1 },
+  night: { sun: 0.2, sunColor: 0x9db4e8, hemi: 0.1, sky: 0x24314c, ground: 0x080c14, expo: 1.05, fog: 0x0c1524, fogD: 0.00005, zenith: 0x03060e, horizon: 0x0e1c30, sunTint: 0xc8d8ff, windows: 1.5, wall: 0x2b3a52, emissive: 0xffffff, envI: 0.25, cloudLit: 0x33405c, cloudShadow: 0x141c2b, atmo: 0.22, cloudDens: 0.85 },
+  storm: { sun: 1.0, sunColor: 0xcdd6e4, hemi: 0.34, sky: 0x74828f, ground: 0x232b26, expo: 0.98, fog: 0x8d99a4, fogD: 0.0001, zenith: 0x2b3543, horizon: 0x68737d, sunTint: 0xe8eef6, windows: 1.2, wall: 0xffffff, emissive: 0x24303f, envI: 0.6, cloudLit: 0x9aa4af, cloudShadow: 0x4e5762, atmo: 0.55, cloudDens: 1.4 },
 };
 let envKind = 'day';
 const skyMesh = scene.children.find((o) => o.isMesh && o.material && o.material.uniforms && o.material.uniforms.uZenith);
@@ -218,10 +219,13 @@ function applyEnv(kind) {
   skyU.uZenith.value.setHex(c.zenith);
   skyU.uHorizon.value.setHex(c.horizon);
   skyU.uSunColor.value.setHex(c.sunTint);
+  if (skyU.uAtmo) skyU.uAtmo.value = c.atmo;
   if (cloudMesh) {
     const cu = cloudMesh.material.uniforms;
     if (cu.uLit) cu.uLit.value.setHex(c.cloudLit);
     if (cu.uShadow) cu.uShadow.value.setHex(c.cloudShadow);
+    if (cu.uSunColor) cu.uSunColor.value.setHex(c.sunTint);
+    if (cu.uDens) cu.uDens.value = c.cloudDens;
   }
   for (const city of world.cities) {
     city.group.traverse((o) => {
@@ -439,6 +443,9 @@ const ui = {
   cardHint: document.getElementById('cardHint'),
   cardRows: document.getElementById('cardRows'),
   cardBtn: document.getElementById('cardBtn'),
+  freeBtn: document.getElementById('freeBtn'),
+  freePauseBtn: document.getElementById('freePauseBtn'),
+  pauseMissions: document.getElementById('pauseMissions'),
 };
 
 let cardAction = 'fly';
@@ -457,6 +464,8 @@ ui.qualityBtn.addEventListener('click', () => {
   writeSave();
   paintSettings();
 });
+ui.freeBtn.addEventListener('click', startFreeFly);
+ui.freePauseBtn.addEventListener('click', startFreeFly);
 ui.photoBtn.addEventListener('click', () => togglePhoto());
 ui.photoExit.addEventListener('click', () => togglePhoto(false));
 ui.photoSave.addEventListener('click', () => { photoShot = true; });
@@ -504,6 +513,7 @@ function showBrief() {
   ui.banner.classList.remove('show');
   bannerTimer = 0;
   lastMission = m.number;
+  freeFly = false;
   ui.card.classList.remove('hidden');
   ui.touch.classList.add('hidden');
   mode = 'brief';
@@ -538,6 +548,7 @@ function cardGo() {
     showBrief();
     return;
   }
+  if (cardAction === 'finish') freeFly = true;
   mode = 'play';
   lastMission = game.mission.number;
   bannerTimer = 0;
@@ -554,6 +565,7 @@ function togglePause(force) {
   }
   if (mode !== 'play' || force === false) return;
   mode = 'paused';
+  paintPauseMissions();
   keys.clear();
   touchIn.pitch = 0;
   touchIn.roll = 0;
@@ -563,6 +575,33 @@ function togglePause(force) {
   ui.pause.classList.remove('hidden');
   ui.touch.classList.add('hidden');
   paintSettings();
+}
+
+// Every mission in the pause menu, with a mark on the one you fly now.
+function paintPauseMissions() {
+  if (!ui.pauseMissions || !game) return;
+  const cur = freeFly ? -1 : game.mission.number;
+  const done = game.mission.done;
+  const nowLbl = document.getElementById('pauseMissionNow');
+  if (nowLbl) nowLbl.textContent = freeFly ? 'FREE FLIGHT' : String(cur);
+  ui.pauseMissions.innerHTML = game.missions.map((t, i) => {
+    const n = i + 1;
+    const cls = n === cur ? 'on' : (n <= done ? 'done' : '');
+    return `<div class="mRow ${cls}"><b>${n}</b><span>${t}</span></div>`;
+  }).join('');
+}
+
+// Free flight: no goal, all weapons, the whole map open.
+function startFreeFly() {
+  startGame(false);
+  freeFly = true;
+  ui.card.classList.add('hidden');
+  ui.pause.classList.add('hidden');
+  ui.hud.classList.remove('hidden');
+  ui.touch.classList.toggle('hidden', !useTouchUI);
+  ui.banner.classList.remove('show');
+  mode = 'play';
+  showWarn('FREE FLIGHT · NO GOAL', 2);
 }
 
 function quitToMenu() {
@@ -580,6 +619,7 @@ function quitToMenu() {
 
 function startGame(fromStart = false) {
   if (fromStart) save.mission = 0;
+  freeFly = false;
   mode = 'play';
   state.health = 100;
   state.score = 0;
@@ -833,26 +873,35 @@ function updateHud(dt) {
 
   // mission line and a distance to the goal
   const m = game.mission;
-  ui.missionText.textContent = m.text;
-  ui.missionHint.textContent = m.hint;
-  ui.missionCount.textContent = `MISSION ${m.number} / ${m.total} · ${m.done} DONE`;
-  ui.missionProg.style.width = `${(m.progress / m.need) * 100}%`;
-  const goal = game.objectivePos();
-  if (goal) {
-    const d = goal.distanceTo(jet.group.position);
-    ui.waypoint.textContent = d > 1000
-      ? `TARGET ${(d / 1000).toFixed(1)} KM`
-      : `TARGET ${Math.round(d)} M`;
-    goalMark.visible = true;
-    goalMark.position.copy(goal);
-    const s = 90 + 40 * Math.sin(elapsed * 3) + Math.min(260, d * 0.05);
-    goalMark.scale.setScalar(s);
-  } else {
+  if (freeFly) {
+    ui.missionText.textContent = 'FREE FLIGHT';
+    ui.missionHint.textContent = 'No goal. Fly anywhere and shoot what you like.';
+    ui.missionCount.textContent = `MISSION ${m.number} / ${m.total} · ${m.done} DONE`;
+    ui.missionProg.style.width = '0%';
+    ui.waypoint.textContent = 'OPEN MAP · NO TARGET';
     goalMark.visible = false;
-  }
-  if (m.number !== lastMission) {
-    lastMission = m.number;
-    showBanner(`MISSION ${m.number} OF ${m.total}`, m.text, m.hint);
+  } else {
+    ui.missionText.textContent = m.text;
+    ui.missionHint.textContent = m.hint;
+    ui.missionCount.textContent = `MISSION ${m.number} / ${m.total} · ${m.done} DONE`;
+    ui.missionProg.style.width = `${(m.progress / m.need) * 100}%`;
+    const goal = game.objectivePos();
+    if (goal) {
+      const d = goal.distanceTo(jet.group.position);
+      ui.waypoint.textContent = d > 1000
+        ? `TARGET ${(d / 1000).toFixed(1)} KM`
+        : `TARGET ${Math.round(d)} M`;
+      goalMark.visible = true;
+      goalMark.position.copy(goal);
+      const s = 90 + 40 * Math.sin(elapsed * 3) + Math.min(260, d * 0.05);
+      goalMark.scale.setScalar(s);
+    } else {
+      goalMark.visible = false;
+    }
+    if (m.number !== lastMission) {
+      lastMission = m.number;
+      showBanner(`MISSION ${m.number} OF ${m.total}`, m.text, m.hint);
+    }
   }
 }
 
@@ -950,7 +999,7 @@ function tick() {
     game.updateDrones(dt);
     if (mode === 'play') {
       game.updateEnemies(dt);
-      game.updateMissions();
+      if (!freeFly) game.updateMissions();
       hostiles.update(dt, {
         jetPos: jet.group.position,
         particles,
@@ -1032,8 +1081,9 @@ tick();
 // expose for quick console checks
 window.__skyforge = {
   scene, camera, renderer, state, jet, game, world, enemies, drones,
-  weather, hostiles, applyEnv, togglePhoto,
+  weather, hostiles, applyEnv, togglePhoto, post,
   get physics() { return physics; },
   get mode() { return mode; },
+  get freeFly() { return freeFly; },
   get cinematic() { return !!cine; },
 };
