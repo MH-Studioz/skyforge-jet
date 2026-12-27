@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { createWorld, createSky, terrainHeight, SUN_DIR, CITY } from './world.js?v=3';
-import { buildJet, ParticleField, makeDrone, makeMissile } from './jet.js?v=3';
-import { createGame } from './game.js?v=3';
-import { createPost } from './post.js?v=3';
-import { createPhysics } from './physics.js?v=3';
-import { createAdaptiveResolution } from './scale.js?v=3';
-import { createTouchInput } from './touch.js?v=3';
+import { createWorld, createSky, terrainHeight, SUN_DIR, CITY } from './world.js?v=4';
+import { buildJet, ParticleField, makeDrone, makeMissile } from './jet.js?v=4';
+import { createGame } from './game.js?v=4';
+import { createPost } from './post.js?v=4';
+import { createPhysics } from './physics.js?v=4';
+import { createAdaptiveResolution } from './scale.js?v=4';
+import { createTouchInput } from './touch.js?v=4';
 
 // ---------------------------------------------------------------- renderer
 // Phones get a lower pixel cap and a resolution scaler that adapts to the
