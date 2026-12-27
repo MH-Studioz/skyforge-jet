@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { terrainHeight } from './world.js';
+import { terrainHeight } from './world.js?v=3';
 
 // Real rigid-body physics for the debris of an explosion, with Rapier
 // (https://github.com/dimforge/rapier). The module loads the WebAssembly build
