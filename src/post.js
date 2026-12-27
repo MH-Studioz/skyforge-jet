@@ -183,8 +183,10 @@ const fogShader = {
     }`,
 };
 
-// Motion blur: a short radial smear that grows with speed.
-const motionShader = {
+// Motion blur: a short radial smear that grows with speed. A phone uses three
+// taps instead of six, so the effect still reads but costs half as much.
+const motionShader = (taps) => ({
+  defines: { TAPS: taps },
   uniforms: { tDiffuse: { value: null }, uAmount: { value: 0 } },
   vertexShader: `
     varying vec2 vUv;
@@ -197,13 +199,13 @@ const motionShader = {
       if (uAmount < 0.002) { gl_FragColor = texture2D(tDiffuse, vUv); return; }
       vec2 dir = vUv - 0.5;
       vec3 acc = vec3(0.0);
-      for (int i = 0; i < 6; i++) {
-        float t = float(i) / 5.0;
+      for (int i = 0; i < TAPS; i++) {
+        float t = float(i) / float(TAPS - 1);
         acc += texture2D(tDiffuse, vUv - dir * uAmount * 0.03 * t).rgb;
       }
-      gl_FragColor = vec4(acc / 6.0, 1.0);
+      gl_FragColor = vec4(acc / float(TAPS), 1.0);
     }`,
-};
+});
 
 // Cinematic grade: warm highlights and cool shadows, a little chromatic
 // aberration at the frame edge, a vignette and fine film grain. One pass.
@@ -246,6 +248,8 @@ const gradeShader = {
       col *= mix(cool, warm, smoothstep(0.08, 0.95, luma));
 
       col = mix(vec3(luma), col, uSat);
+      // a gentle film contrast lifts the mid tones and keeps the blacks black
+      col = clamp((col - 0.5) * 1.07 + 0.5, 0.0, 4.0);
 
       float vig = 1.0 - uVignette * pow(clamp(length(dir) * 1.25, 0.0, 1.0), 2.6);
       col *= vig;
@@ -278,17 +282,17 @@ export function createPost(renderer, scene, camera, opts = {}) {
   // (bloom threshold above 1 keeps the sky from washing out)
 
   let fogPass = null;
-  let motionPass = null;
   if (!low) {
     fogPass = new ShaderPass(fogShader);
     fogPass.uniforms.tDepth.value = depthTex;
     fogPass.uniforms.uNear.value = camera.near;
     fogPass.uniforms.uFar.value = camera.far;
     composer.addPass(fogPass);
-
-    motionPass = new ShaderPass(motionShader);
-    composer.addPass(motionPass);
   }
+
+  // Speed blur runs on every device; the phone version is cheaper.
+  const motionPass = new ShaderPass(motionShader(low ? 3 : 6));
+  composer.addPass(motionPass);
 
   // God rays are a 10-24 tap blur of the whole screen: a phone skips them.
   const godPass = new ShaderPass(godRayShader(low ? 8 : 24));
@@ -326,9 +330,7 @@ export function createPost(renderer, scene, camera, opts = {}) {
         fogPass.uniforms.uNear.value = camera.near;
         fogPass.uniforms.uFar.value = camera.far;
       }
-      if (motionPass) {
-        motionPass.uniforms.uAmount.value = Math.max(0, Math.min(1, (speed - 190) / 320));
-      }
+      motionPass.uniforms.uAmount.value = Math.max(0, Math.min(1, (speed - 190) / 320));
       godPass.uniforms.uSun.value.copy(sunScreen);
       godPass.uniforms.uStrength.value = sunVisible ? 0.22 : 0;
       godPass.uniforms.uTime.value = elapsed;
