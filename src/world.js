@@ -618,3 +618,511 @@ function createFoliage(low) {
 
   return { mesh, update };
 }
+
+// ---------------------------------------------------------------- city
+// Facade sheets drawn in code: floors, mullions, blinds, lit rooms, grime.
+// Three styles keep the skyline from looking like one repeated tower.
+function facadeTexture(seed, style) {
+  const S = 256;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const g = cv.getContext('2d');
+  const rand = rng(seed);
+
+  const GRID_X = style === 2 ? 7 : 9;
+  const GRID_Y = 16;
+  const cw = S / GRID_X;
+  const ch = S / GRID_Y;
+
+  g.fillStyle = style === 1 ? '#b3a998' : style === 2 ? '#5a626d' : '#939fac';
+  g.fillRect(0, 0, S, S);
+
+  // soft vertical shading: brighter at the top, dirtier near the street
+  const vg = g.createLinearGradient(0, 0, 0, S);
+  vg.addColorStop(0, 'rgba(255,255,255,0.08)');
+  vg.addColorStop(0.55, 'rgba(255,255,255,0)');
+  vg.addColorStop(1, 'rgba(12,16,22,0.18)');
+  g.fillStyle = vg;
+  g.fillRect(0, 0, S, S);
+
+  for (let y = 0; y < GRID_Y; y++) {
+    const fy = y * ch;
+    // spandrel band under each floor
+    g.fillStyle = 'rgba(20,24,30,0.42)';
+    g.fillRect(0, fy, S, ch * 0.15);
+    g.fillStyle = 'rgba(255,255,255,0.07)';
+    g.fillRect(0, fy + ch * 0.15, S, 1);
+
+    for (let x = 0; x < GRID_X; x++) {
+      const wx = x * cw + cw * 0.16;
+      const wy = fy + ch * 0.26;
+      const ww = cw * 0.68;
+      const wh = ch * 0.60;
+      const r = rand();
+
+      // glass: sky reflection at the top, dark room below
+      const gg = g.createLinearGradient(0, wy, 0, wy + wh);
+      if (r < 0.13) {
+        gg.addColorStop(0, '#ffedc4');
+        gg.addColorStop(1, '#dfa560');
+      } else if (r < 0.22) {
+        gg.addColorStop(0, '#e2f2ff');
+        gg.addColorStop(1, '#7fa6c4');
+      } else {
+        // unlit glass stays dark, so the lit rooms carry the sparkle
+        const sky = style === 2 ? 34 : 44;
+        gg.addColorStop(0, `rgb(${sky + 34},${sky + 44},${sky + 58})`);
+        gg.addColorStop(0.5, `rgb(${sky + 6},${sky + 12},${sky + 22})`);
+        gg.addColorStop(1, `rgb(${sky - 10},${sky - 4},${sky + 8})`);
+      }
+      g.fillStyle = gg;
+      g.fillRect(wx, wy, ww, wh);
+
+      // half-pulled blind
+      if (r > 0.64 && r < 0.72) {
+        g.fillStyle = 'rgba(242,234,216,0.48)';
+        g.fillRect(wx, wy, ww, wh * 0.4);
+      }
+
+      // frame and a thin highlight on the head of the glass
+      g.strokeStyle = 'rgba(18,22,28,0.55)';
+      g.lineWidth = Math.max(1, cw * 0.06);
+      g.strokeRect(wx, wy, ww, wh);
+      g.fillStyle = 'rgba(255,255,255,0.12)';
+      g.fillRect(wx, wy, ww, Math.max(1, ch * 0.05));
+    }
+  }
+
+  // short grime runs under some sills, not random speckle
+  for (let i = 0; i < 70; i++) {
+    const x = Math.floor(rand() * GRID_X) * cw + cw * 0.5;
+    const y = Math.floor(rand() * GRID_Y) * ch + ch * 0.86;
+    g.fillStyle = `rgba(26,30,36,${0.05 + rand() * 0.07})`;
+    g.fillRect(x, y, 1.5 + rand() * 2, ch * (0.12 + rand() * 0.35));
+  }
+
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  return t;
+}
+
+// Red beacons on the tallest towers, blinking out of step.
+function makeBeacons(tops) {
+  const n = tops.length;
+  const positions = new Float32Array(n * 3);
+  const phases = new Float32Array(n);
+  tops.forEach((t, i) => {
+    positions[i * 3] = t.x;
+    positions[i * 3 + 1] = t.y;
+    positions[i * 3 + 2] = t.z;
+    phases[i] = (i * 0.37) % 1;
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uScale: { value: 900 } },
+    vertexShader: `
+      attribute float aPhase;
+      uniform float uTime;
+      uniform float uScale;
+      varying float vOn;
+      void main() {
+        float ph = fract(uTime * 0.55 + aPhase);
+        vOn = 1.0 - smoothstep(0.0, 0.22, abs(ph - 0.5));
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp((10.0 + vOn * 14.0) * uScale / max(-mv.z, 1.0), 2.0, 32.0);
+      }`,
+    fragmentShader: `
+      varying float vOn;
+      void main() {
+        float r = length(gl_PointCoord - 0.5) * 2.0;
+        if (r > 1.0) discard;
+        float a = pow(1.0 - r, 2.0) * (0.10 + vOn * 0.55);
+        gl_FragColor = vec4(vec3(1.0, 0.22, 0.14) * (1.0 + vOn * 1.1), a);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    fog: false,
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  return { points: pts, material: mat };
+}
+
+// Window sheets keep a real-world size: short blocks and towers use a
+// different texture repeat, so the windows never stretch into stripes.
+const CITY_BANDS = [
+  { max: 120, rx: 1.7, ry: 1.5 },
+  { max: 280, rx: 2.4, ry: 2.9 },
+  { max: 1e9, rx: 3.0, ry: 4.4 },
+];
+
+// One tile of city street: a road cross at the tile centre, with sidewalk,
+// lane paint and asphalt grain. The tile repeats over the whole city.
+function roadTexture() {
+  const S = 256;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#6d6a63';
+  g.fillRect(0, 0, S, S);
+
+  // pavement slabs between the roads
+  g.strokeStyle = 'rgba(30,32,34,0.35)';
+  g.lineWidth = 1;
+  for (let i = 0; i < S; i += 16) {
+    g.beginPath(); g.moveTo(i, 0); g.lineTo(i, S); g.stroke();
+    g.beginPath(); g.moveTo(0, i); g.lineTo(S, i); g.stroke();
+  }
+
+  const ROAD = 52;
+  const a = (S - ROAD) / 2;
+  g.fillStyle = '#2b2d31';
+  g.fillRect(a, 0, ROAD, S);
+  g.fillRect(0, a, S, ROAD);
+  // curbs
+  g.fillStyle = '#9a9690';
+  g.fillRect(a - 3, 0, 3, S);
+  g.fillRect(a + ROAD, 0, 3, S);
+  g.fillRect(0, a - 3, S, 3);
+  g.fillRect(0, a + ROAD, S, 3);
+  // centre paint, dashed
+  g.fillStyle = 'rgba(240,232,205,0.75)';
+  for (let d = 0; d < S; d += 26) {
+    g.fillRect(S / 2 - 1.5, d, 3, 13);
+    g.fillRect(d, S / 2 - 1.5, 13, 3);
+  }
+  // grain in the asphalt
+  g.fillStyle = 'rgba(255,255,255,0.03)';
+  for (let i = 0; i < 340; i++) {
+    g.fillRect(a + Math.random() * ROAD, Math.random() * S, 2, 2);
+    g.fillRect(Math.random() * S, a + Math.random() * ROAD, 2, 2);
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  return t;
+}
+
+const ROAD_SIZE = 3000;
+
+function makeRoads(site) {
+  const tex = roadTexture();
+  const cells = Math.round(ROAD_SIZE / 132);
+  tex.repeat.set(cells, cells);
+  const geo = new THREE.PlaneGeometry(ROAD_SIZE, ROAD_SIZE);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95, metalness: 0.04 });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(site.x, site.y + 1.2, site.z);
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+// Traffic: little cars that run along the street lanes. One draw call for the
+// whole city, and each car only costs a matrix update.
+function makeCars(site, count, rand) {
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  geo.translate(0, 0.5, 0);
+  const mat = new THREE.MeshStandardMaterial({
+    roughness: 0.42, metalness: 0.45, emissive: 0x241708, emissiveIntensity: 0.5,
+  });
+  const mesh = new THREE.InstancedMesh(geo, mat, count);
+  mesh.frustumCulled = false;
+  const cars = [];
+  const cols = [0xd9dee3, 0x2b323c, 0xb43b30, 0x2c5f8a, 0xe0c04a, 0x59616a];
+  const col = new THREE.Color();
+  const HALF = ROAD_SIZE / 2 - 60;
+
+  for (let i = 0; i < count; i++) {
+    const alongX = rand() < 0.5;
+    const lane = (Math.floor(rand() * 11) - 5) * 132 + 66 + (rand() < 0.5 ? -7 : 7);
+    cars.push({
+      alongX,
+      lane,
+      pos: (rand() - 0.5) * HALF * 2,
+      dir: rand() < 0.5 ? 1 : -1,
+      speed: 12 + rand() * 18,
+    });
+    col.setHex(cols[i % cols.length]);
+    mesh.setColorAt(i, col);
+  }
+  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const p = new THREE.Vector3();
+  const s = new THREE.Vector3();
+
+  function update(dt) {
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i];
+      c.pos += c.dir * c.speed * dt;
+      if (c.pos > HALF) c.pos = -HALF;
+      else if (c.pos < -HALF) c.pos = HALF;
+      const x = site.x + (c.alongX ? c.pos : c.lane);
+      const z = site.z + (c.alongX ? c.lane : c.pos);
+      p.set(x, site.y + 1.4, z);
+      s.set(c.alongX ? 4.6 : 2.0, 1.9, c.alongX ? 2.0 : 4.6);
+      m.compose(p, q, s);
+      mesh.setMatrixAt(i, m);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+  update(0);
+  return { mesh, update };
+}
+
+function createCity(site = CITY, low = false) {
+  const CITY = site;
+  const rand = rng(CITY.seed ?? 21);
+  const N = CITY.n ?? 21, STEP = 132;
+  const R = CITY.radius ?? 1380;
+  const TOWER = CITY.tower ?? 430;
+  const blocks = [];
+  for (let i = 0; i < N; i++) {
+    for (let j = 0; j < N; j++) {
+      const x = CITY.x + (i - N / 2) * STEP + (rand() - 0.5) * 22;
+      const z = CITY.z + (j - N / 2) * STEP + (rand() - 0.5) * 22;
+      if (Math.hypot(x - CITY.x, z - CITY.z) > R) continue;
+      if (rand() < 0.24) continue;
+      blocks.push({
+        x, z,
+        w: 46 + rand() * 40,
+        d: 46 + rand() * 40,
+        h: 55 + Math.pow(rand(), 2.3) * TOWER,
+        style: Math.floor(rand() * 3),
+      });
+    }
+  }
+
+  const baseTex = [facadeTexture(3, 0), facadeTexture(7, 1), facadeTexture(11, 2)];
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  geo.translate(0, 0.5, 0);
+
+  const groups = new Map();
+  for (const b of blocks) {
+    let band = 0;
+    while (b.h > CITY_BANDS[band].max) band++;
+    b.band = band;
+    const key = band * 3 + b.style;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(b);
+  }
+
+  const group = new THREE.Group();
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const p = new THREE.Vector3();
+  const s = new THREE.Vector3();
+  const tint = new THREE.Color();
+  const tops = [];
+
+  for (const [key, list] of groups) {
+    const band = Math.floor(key / 3);
+    const style = key % 3;
+    const tex = baseTex[style].clone();
+    tex.repeat.set(CITY_BANDS[band].rx, CITY_BANDS[band].ry);
+    tex.needsUpdate = true;
+
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      emissiveMap: tex,
+      color: 0xffffff,
+      metalness: 0.42,
+      roughness: 0.5,
+      envMapIntensity: 1.1,
+      emissive: new THREE.Color(0x24303f),
+      emissiveIntensity: 0.6,
+    });
+
+    const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+    mesh.frustumCulled = false;
+    list.forEach((b, i) => {
+      b.mesh = mesh;
+      b.index = i;
+      b.health = 100;
+      b.char = 0;
+      b.fall = -1;
+      b.shade = 0.68 + ((i * 37) % 29) / 100;
+      p.set(b.x, CITY.y - 8, b.z);
+      s.set(b.w, b.h, b.d);
+      m.compose(p, q, s);
+      mesh.setMatrixAt(i, m);
+      // a little hue spread, so the skyline is not one flat grey
+      const hue = hash2(b.x * 0.013, b.z * 0.017);
+      tint.setRGB(b.shade * (0.94 + hue * 0.12), b.shade * (0.97 + hue * 0.04), b.shade * (1.05 - hue * 0.1));
+      mesh.setColorAt(i, tint);
+      if (b.h > 250) tops.push({ x: b.x, y: CITY.y - 8 + b.h + 7, z: b.z });
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    group.add(mesh);
+  }
+
+  // dark roof slabs, so the window sheet never shows on the top face
+  const roofGeo = new THREE.BoxGeometry(1, 1, 1);
+  roofGeo.translate(0, 0.5, 0);
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x39414b, metalness: 0.25, roughness: 0.85 });
+  const roofMesh = new THREE.InstancedMesh(roofGeo, roofMat, blocks.length);
+  roofMesh.frustumCulled = false;
+  blocks.forEach((b, i) => {
+    b.roofMesh = roofMesh;
+    b.roofIndex = i;
+    p.set(b.x, CITY.y - 8 + b.h - 0.4, b.z);
+    s.set(b.w * 1.04, 1.2, b.d * 1.04);
+    m.compose(p, q, s);
+    roofMesh.setMatrixAt(i, m);
+  });
+  roofMesh.instanceMatrix.needsUpdate = true;
+  group.add(roofMesh);
+
+  // Rooftop clutter: AC units, vents and antenna masts on the tallest towers.
+  // Small boxes break the outline of a plain slab and add scale to the city.
+  const propMat = new THREE.MeshStandardMaterial({ color: 0x8a929a, roughness: 0.76, metalness: 0.28 });
+  const propGeo = new THREE.BoxGeometry(1, 1, 1);
+  const props = [];
+  for (const b of blocks) {
+    const n = 1 + Math.floor(Math.abs(hash2(b.x * 0.7, b.z * 0.3)) * 3);
+    for (let k = 0; k < n; k++) {
+      props.push({
+        b,
+        dx: (hash2(b.x * 0.11 + k, b.z * 0.07) - 0.5) * b.w * 0.55,
+        dz: (hash2(b.z * 0.09 + k * 2.3, b.x * 0.13) - 0.5) * b.d * 0.55,
+        w: 8 + hash2(k * 1.7, b.x * 0.01) * 15,
+        h: 5 + hash2(b.z * 0.01, k * 2.1) * 8,
+        d: 8 + hash2(b.x * 0.02, k) * 15,
+      });
+    }
+    if (b.h > 210) {
+      props.push({ b, dx: b.w * 0.18, dz: -b.d * 0.15, w: 2.2, h: 26 + hash2(b.x, b.z) * 36, d: 2.2 });
+    }
+  }
+  const propMesh = new THREE.InstancedMesh(propGeo, propMat, props.length);
+  propMesh.frustumCulled = false;
+  props.forEach((pr, i) => {
+    pr.i = i;
+    if (!pr.b.propIdx) pr.b.propIdx = [];
+    pr.b.propIdx.push(i);
+    p.set(pr.b.x + pr.dx, CITY.y - 8 + pr.b.h + pr.h * 0.5, pr.b.z + pr.dz);
+    s.set(pr.w, pr.h, pr.d);
+    m.compose(p, q, s);
+    propMesh.setMatrixAt(i, m);
+  });
+  propMesh.instanceMatrix.needsUpdate = true;
+  group.add(propMesh);
+
+  const beacons = makeBeacons(tops);
+  group.add(beacons.points);
+
+  // streets and traffic under the blocks
+  group.add(makeRoads(CITY));
+  const traffic = makeCars(CITY, low ? 18 : 54, rng((CITY.seed ?? 21) + 900));
+  group.add(traffic.mesh);
+
+  // ------------------------------------------------------------ damage
+  const burns = [];
+  let destroyed = 0;
+
+  function applyMatrix(b) {
+    p.set(b.x, CITY.y - 8, b.z);
+    s.set(b.w, b.h, b.d);
+    m.compose(p, q, s);
+    b.mesh.setMatrixAt(b.index, m);
+    b.mesh.instanceMatrix.needsUpdate = true;
+    p.set(b.x, CITY.y - 8 + b.h - 0.4, b.z);
+    s.set(b.w * 1.04, 1.2, b.d * 1.04);
+    m.compose(p, q, s);
+    b.roofMesh.setMatrixAt(b.roofIndex, m);
+    b.roofMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  // A blast chars the nearest blocks, drops their windows dark, and starts a
+  // fire. Blocks that take too much damage come down.
+  function damageAt(point, radius, power) {
+    const out = [];
+    for (const b of blocks) {
+      const dx = Math.max(Math.abs(point.x - b.x) - b.w * 0.5, 0);
+      const dz = Math.max(Math.abs(point.z - b.z) - b.d * 0.5, 0);
+      const dy = Math.max(Math.abs(point.y - (CITY.y - 8 + b.h * 0.5)) - b.h * 0.5, 0);
+      const dist = Math.hypot(dx, dz, dy);
+      if (dist > radius) continue;
+
+      const k = 1 - dist / Math.max(radius, 1);
+      b.health -= power * (0.4 + k * 0.9);
+      b.char = Math.min(1, b.char + 0.22 + k * 0.5);
+      const shade = b.shade * (1 - b.char * 0.82);
+      tint.setRGB(shade, shade * 0.94, shade * 0.88);
+      b.mesh.setColorAt(b.index, tint);
+      if (b.mesh.instanceColor) b.mesh.instanceColor.needsUpdate = true;
+
+      const top = CITY.y - 8 + b.h;
+      if (b.health <= 0 && b.fall < 0) {
+        b.fall = 0;
+        destroyed++;
+        out.push({ x: b.x, y: top - 10, z: b.z, size: b.w * 0.5, collapse: true });
+      } else {
+        out.push({ x: point.x, y: Math.min(point.y + 16, top - 6), z: point.z, size: 12 + b.h * 0.03, collapse: false });
+      }
+      if (!b.burning) {
+        b.burning = true;
+        burns.push(b);
+      }
+    }
+    return out;
+  }
+
+  function hitTest(pos) {
+    if (Math.abs(pos.x - CITY.x) > 1500 || Math.abs(pos.z - CITY.z) > 1500) return false;
+    for (const b of blocks) {
+      if (b.fall >= 0 || b.h <= 12) continue;
+      if (Math.abs(pos.x - b.x) < b.w * 0.5 + 2 &&
+          Math.abs(pos.z - b.z) < b.d * 0.5 + 2 &&
+          pos.y > CITY.y - 12 && pos.y < CITY.y - 8 + b.h) return true;
+    }
+    return false;
+  }
+
+  // Rooftop clutter must not hang in the air when its block comes down.
+  function hideProps(b) {
+    if (!b.propIdx) return;
+    for (const i of b.propIdx) {
+      p.set(b.x, CITY.y - 8, b.z);
+      s.set(0.0001, 0.0001, 0.0001);
+      m.compose(p, q, s);
+      propMesh.setMatrixAt(i, m);
+    }
+    propMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  function update(dt) {
+    traffic.update(dt);
+    for (let i = burns.length - 1; i >= 0; i--) {
+      const b = burns[i];
+      if (!b.burning || b.h <= 8) burns.splice(i, 1);
+    }
+    for (const b of blocks) {
+      if (b.fall < 0) continue;
+      if (b.afterH === undefined) b.afterH = b.h;
+      if (!b.propsGone) { b.propsGone = true; hideProps(b); }
+      b.fall += dt;
+      const t = Math.min(1, b.fall / 2.2);
+      const ease = t * t;
+      b.h = Math.max(7, b.afterH * (1 - ease * 0.95));
+      applyMatrix(b);
+      if (t >= 1) { b.fall = -1; b.burning = false; }
+    }
+  }
+
+  return {
+    group, beacons, blocks, burns, damageAt, hitTest, update,
+    name: CITY.name, x: CITY.x, z: CITY.z, y: CITY.y,
+    get destroyed() { return destroyed; },
+  };
+}
