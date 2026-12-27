@@ -90,7 +90,7 @@ const state = {
   missiles: 6,
   cannonCd: 0,
   missileCd: 0,
-  speed: 260,
+  speed: 215,
 };
 
 const fx = { shake: 0, throttle: 0 };
@@ -159,6 +159,7 @@ const ui = {
   start: document.getElementById('start'),
   over: document.getElementById('over'),
   spd: document.getElementById('spd'),
+  mach: document.getElementById('mach'),
   alt: document.getElementById('alt'),
   msl: document.getElementById('msl'),
   score: document.getElementById('score'),
@@ -179,7 +180,7 @@ function startGame() {
   state.missiles = 6;
   state.cannonCd = 0;
   state.missileCd = 0;
-  state.speed = 280;
+  state.speed = 215;
   fx.shake = 0;
 
   resetJet();
@@ -253,7 +254,8 @@ function updateHud(dt) {
   if (hudTick < 0.08) return;
   hudTick = 0;
 
-  ui.spd.textContent = String(Math.round(state.speed * 4.2));
+  ui.spd.textContent = String(Math.round(state.speed * 3.6));
+  ui.mach.textContent = (state.speed / 340).toFixed(2);
   ui.alt.textContent = String(Math.round(jet.group.position.y));
   ui.score.textContent = String(state.score);
   ui.msl.textContent = String(state.missiles);
@@ -275,7 +277,7 @@ function menuFlight(dt) {
   // attract mode: a slow lazy turn
   tmpE.set(Math.sin(elapsed * 0.35) * 0.12 * dt, 0, Math.sin(elapsed * 0.21) * 0.5 * dt, 'XYZ');
   jet.group.quaternion.multiply(tmpQ.setFromEuler(tmpE)).normalize();
-  state.speed = 260;
+  state.speed = 215;
   fwd.set(0, 0, -1).applyQuaternion(jet.group.quaternion);
   jet.group.position.addScaledVector(fwd, state.speed * dt);
   const g = terrainHeight(jet.group.position.x, jet.group.position.z);
