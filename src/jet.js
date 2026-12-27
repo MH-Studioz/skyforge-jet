@@ -253,9 +253,9 @@ function tailGeometry() {
   return geo;
 }
 
-// Soft round glow, used for the navigation lights and the beacons.
+// Soft round glow, used for the navigation lights, beacons and flares.
 let glowTex = null;
-function glowSprite(color, size) {
+export function glowSprite(color, size) {
   if (!glowTex) {
     const cv = document.createElement('canvas');
     cv.width = cv.height = 64;
@@ -424,6 +424,25 @@ export function buildJet(opts = {}) {
   noseLamp.position.set(0, -0.35, -6.2);
   group.add(noseLamp);
 
+  // ---- moving control surfaces: rudder and flaps
+  const rudderPivot = new THREE.Group();
+  rudderPivot.position.set(0, 1.15, 5.45);
+  const rudder = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.5, 0.9), bodyMat);
+  rudder.position.z = 0.45;
+  rudderPivot.add(rudder);
+  group.add(rudderPivot);
+
+  const flaps = [];
+  for (const side of [-1, 1]) {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * 4.0, -0.14, 1.5);
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.07, 0.66), bodyMat);
+    panel.position.z = 0.33;
+    pivot.add(panel);
+    group.add(pivot);
+    flaps.push(pivot);
+  }
+
   // vapor
   const vaporMat = vaporRibbonMaterial(!!opts.low);
   const vapor = new THREE.Group();
@@ -441,6 +460,10 @@ export function buildJet(opts = {}) {
         f.scale.set(0.7 + t * 0.6, 0.7 + t * 0.6, 0.35 + t * 1.5);
         f.material.opacity = 0.22 + t * 0.55;
       }
+    },
+    setControls(rudderIn, flapIn) {
+      rudderPivot.rotation.y = -rudderIn * 0.45;
+      for (const f of flaps) f.rotation.x = flapIn * 0.8;
     },
     update(t) {
       // tail strobe: a bright double flash every second
