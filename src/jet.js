@@ -60,6 +60,7 @@ export class ParticleField {
     });
 
     this.geo = geo;
+    this.live = 0;
     this.points = new THREE.Points(geo, mat);
     this.points.frustumCulled = false;
     scene.add(this.points);
@@ -96,16 +97,21 @@ export class ParticleField {
     this.sizes[i] = this.baseSize[i];
     this.alphas[i] = opts.alpha ?? 1;
     this.wind[i] = opts.wind ? 1 : 0;
+    this.live++;
   }
 
   update(dt) {
+    // Nothing alive: skip the whole loop and the buffer uploads.
+    if (this.live <= 0) return;
     this.time += dt;
     const now = this.time;
     const pos = this.positions, vel = this.vel;
+    let live = 0;
     for (let i = 0; i < this.max; i++) {
       if (this.life[i] <= 0) continue;
       this.life[i] -= dt;
       if (this.life[i] <= 0) { this.alphas[i] = 0; continue; }
+      live++;
 
       const p = i * 3;
       // smoke in a cross wind curls and twists as it rises
@@ -128,6 +134,7 @@ export class ParticleField {
       this.alphas[i] = t * t;
       this.sizes[i] = this.baseSize[i] * (1 + this.grow[i] * (1 - t));
     }
+    this.live = live;
     this.geo.attributes.position.needsUpdate = true;
     this.geo.attributes.aColor.needsUpdate = true;
     this.geo.attributes.aSize.needsUpdate = true;
@@ -137,6 +144,7 @@ export class ParticleField {
   clear() {
     this.life.fill(0);
     this.alphas.fill(0);
+    this.live = 0;
     this.geo.attributes.aAlpha.needsUpdate = true;
   }
 }
@@ -253,7 +261,7 @@ function tailGeometry() {
   return geo;
 }
 
-// Soft round glow, used for the navigation lights, beacons and flares.
+// Soft round glow, used for the navigation lights and the beacons.
 let glowTex = null;
 export function glowSprite(color, size) {
   if (!glowTex) {
@@ -504,6 +512,62 @@ export function makeDrone() {
   g.add(eye);
 
   g.scale.setScalar(1.9);
+  return g;
+}
+
+// Enemy fighter: dark, red-trimmed, built to read at distance.
+export function makeEnemy() {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0x3a3f45, metalness: 0.8, roughness: 0.38, envMapIntensity: 1.4,
+  });
+  const red = new THREE.MeshStandardMaterial({
+    color: 0x9c2b23, metalness: 0.5, roughness: 0.45,
+  });
+
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.7, 10, 12), mat);
+  body.rotation.x = -Math.PI / 2;
+  g.add(body);
+
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.9, 3.6, 12), mat);
+  nose.rotation.x = -Math.PI / 2;
+  nose.position.z = -6.6;
+  g.add(nose);
+
+  for (const side of [-1, 1]) {
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(7.4, 0.24, 3.2), mat);
+    wing.position.set(side * 4.2, -0.1, 0.8);
+    wing.rotation.y = side * 0.34;
+    g.add(wing);
+
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.1, 0.8), red);
+    stripe.position.set(side * 5.6, 0.1, 1.0);
+    stripe.rotation.y = side * 0.34;
+    g.add(stripe);
+
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.6, 2.0), red);
+    fin.position.set(side * 1.1, 1.5, 4.2);
+    fin.rotation.z = side * 0.2;
+    g.add(fin);
+  }
+
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(5.4, 0.2, 1.6), mat);
+  tail.position.set(0, 0.2, 4.6);
+  g.add(tail);
+
+  const glow = new THREE.Mesh(
+    new THREE.CircleGeometry(0.6, 12),
+    new THREE.MeshBasicMaterial({ color: 0xff5a2a })
+  );
+  glow.position.z = 5.2;
+  glow.rotation.y = Math.PI;
+  g.add(glow);
+
+  const lamp = glowSprite(0xff4a2a, 4.0);
+  lamp.position.set(0, 0.4, 4.8);
+  g.add(lamp);
+
+  g.scale.setScalar(1.5);
   return g;
 }
 
