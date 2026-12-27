@@ -4,6 +4,12 @@ A small flight game in the browser, built with three.js. No build step. Open the
 
 The explosion debris is a real physics simulation, made with [Rapier](https://github.com/dimforge/rapier). The tests fly the game in Chrome with [Playwright](https://github.com/microsoft/playwright).
 
+## Play it now
+
+https://mh-studioz.github.io/skyforge-jet/
+
+This address runs from GitHub Pages on `main`. Open it on a computer or a phone.
+
 ## Run it
 
 Any static file server works:
@@ -27,13 +33,23 @@ The test opens Chrome, presses START, climbs, shoots a missile, restarts, and fa
 
 On a phone, open the same link, turn the phone sideways, tap **START FLIGHT** and use the on-screen pad.
 
-## Speed on phones
+## Speed
 
-The game checks the frame time and adapts. On phones and small screens it starts with lower counts: 200×200 terrain, 1200 trees, 850 cloud puffs, no multisample buffer, and a 1.25 pixel-ratio cap. Then it changes the number of pixels it draws to hold about 40–60 frames per second. Slow frames lower the pixel count to a 0.6 factor; fast frames raise it again.
+Speeds are real metres per second, and the HUD shows km/h and the Mach number.
+
+| State | Speed |
+| --- | --- |
+| Cruise | about 775 km/h (M 0.63) |
+| Afterburner | about 1870 km/h (M 1.5) |
+| Steep climb | loses up to 30% of the target speed |
 
 ## See it on a phone
 
-Turn on GitHub Pages for this repository (Settings, Pages, source: branch `main`, folder `/`). Then open `https://mh-studioz.github.io/skyforge-jet/` on the phone.
+GitHub Pages is on: `main`, folder `/`. Open `https://mh-studioz.github.io/skyforge-jet/` on the phone.
+
+## Frame rate on phones
+
+The game checks the frame time and adapts. On phones and small screens it starts with lower counts: 200×200 terrain, 1200 trees, 850 cloud puffs, no multisample buffer, and a 1.25 pixel-ratio cap. Then it changes the number of pixels it draws to hold about 40–60 frames per second. Slow frames lower the pixel count to a 0.6 factor; fast frames raise it again.
 
 ## Controls
 
@@ -73,6 +89,25 @@ Turn on GitHub Pages for this repository (Settings, Pages, source: branch `main`
 | Anamorphic lens | horizontal streak pass on pixels brighter than 1.15, plus bloom |
 | Debris physics | Rapier rigid bodies: each piece flies out, spins, hits the ground and rolls to a stop |
 
+## Ideas to improve
+
+Every idea below uses one of the 11 graphics keywords again, in a stronger form.
+
+| Idea | Keyword |
+| --- | --- |
+| Ground haze that thickens near the coast | Volumetric clouds |
+| Sun beam shafts through the cloud deck, not only from the sun disc | God rays |
+| Lit cockpit and wing lights on the jet at dusk | PBR jet |
+| Rocket trails that twist in the wind | Particle simulation |
+| Cliffs and sea stacks cut by erosion noise | Ridged fractal terrain |
+| Trees that bend away from the jet as it passes low | Procedural foliage |
+| Tall towers with a lit beacon on top | Procedural city |
+| Ship wakes and foam on the coast line | Ocean reflections |
+| Whirlpools and stronger swell near a storm | Ocean wave spectrum |
+| Wing vapor that grows with G force, not only speed | Ray-marched vapor |
+| Lens flare that stretches as the sun leaves the frame | Anamorphic lens |
+| Slow motion and a small camera kick when a drone explodes | Debris physics |
+
 ## Files
 
 - `index.html` — page, HUD, start and end screens
@@ -85,6 +120,7 @@ Turn on GitHub Pages for this repository (Settings, Pages, source: branch `main`
 - `src/post.js` — god rays, anamorphic streaks, bloom, output
 - `src/physics.js` — Rapier world, terrain collision mesh, debris pieces
 - `tests/smoke.mjs` — Playwright flight test
+- `deploy.json` — how the game is published to a public web address
 
 ## Repos from the reel
 
