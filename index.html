@@ -8,7 +8,7 @@
 <title>SKYFORGE — Fighter Jet</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2305080d'/%3E%3Cpath d='M16 4 L20 19 L29 24 L29 27 L19 25 L16 29 L13 25 L3 27 L3 24 L12 19 Z' fill='%236fd0ff'/%3E%3C/svg%3E" />
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2305080d'/%3E%3Cpath d='M16 4 L20 19 L29 24 L29 27 L19 25 L16 29 L13 25 L3 27 L3 24 L12 19 Z' fill='%236fd0ff'/%3E%3C/svg%3E" />
-<link rel="stylesheet" href="./src/style.css?v=21" />
+<link rel="stylesheet" href="./src/style.css?v=26" />
 <style>
   /* photo mode + storm flash (kept here so the main sheet stays cached) */
   #hud .hud-tr button { pointer-events: auto; }
@@ -140,6 +140,7 @@
 
     <button id="startBtn">START FLIGHT</button>
     <button id="freshBtn" class="ghost hidden">START FROM MISSION 1</button>
+    <button id="freeBtn" class="ghost">FREE FLIGHT · NO GOAL</button>
     <div class="hint desk">Use a keyboard. Press ENTER to fly. Press P to pause.</div>
     <div class="hint touchkeys">Tap START FLIGHT to fly.</div>
   </div>
@@ -201,7 +202,10 @@
       <div class="setRow"><span>SOUND</span><button id="soundBtn" class="tog">ON</button></div>
       <div class="setRow"><span>GRAPHICS</span><button id="qualityBtn" class="tog">HIGH</button></div>
     </div>
+    <div class="mListLbl">ALL MISSIONS · <b id="pauseMissionNow">1</b> IS NEXT</div>
+    <div id="pauseMissions" class="mList"></div>
     <button id="resumeBtn">RESUME</button>
+    <button id="freePauseBtn" class="ghost">FREE FLIGHT · NO GOAL</button>
     <button id="quitBtn" class="ghost">QUIT TO MENU</button>
     <div class="hint desk">Press P or ESC to go on</div>
   </div>
@@ -216,6 +220,6 @@
 
 <div id="flash"></div>
 
-<script type="module" src="./src/main.js?v=22"></script>
+<script type="module" src="./src/main.js?v=26"></script>
 </body>
 </html>
