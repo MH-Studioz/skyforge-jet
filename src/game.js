@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { terrainHeight } from './world.js?v=9';
-import { glowSprite } from './jet.js?v=9';
+import { terrainHeight } from './world.js?v=20';
+import { glowSprite } from './jet.js?v=20';
 
 // Flight model, weapons and targets. Everything shared with the main loop
 // comes in through `env`, so this module owns no global state.
