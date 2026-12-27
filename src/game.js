@@ -80,6 +80,15 @@ export function createGame(env) {
         }
       }
     }
+    // flak guns close to the blast go up with it
+    if (env.hostiles) {
+      for (const g of env.hostiles.damageAt(pos, 200 * scale)) {
+        hitPos.set(g.x, g.y, g.z);
+        spawnBurst(hitPos, 16, 0xffc070, 60 * scale, 3.2 * scale);
+        spawnBurst(hitPos, 12, 0x6a6257, 30, 5.5);
+      }
+    }
+    if (env.onCinematic) env.onCinematic(pos, scale);
     if (env.sound) env.sound.explosion(scale);
     env.fx.shake = Math.min(1, env.fx.shake + 0.35 * scale);
     // slow motion and a short camera kick when a drone goes up
@@ -92,11 +101,33 @@ export function createGame(env) {
   // Radio: short text calls, with a squelch from the sound module. A cooldown
   // stops the same line from filling the screen.
   let radioCd = 0;
-  function radio(text, force = false) {
+  function radio(text, force = false, who = 'CONTROL') {
     if (!env.radio) return;
     if (!force && radioCd > 0) return;
     radioCd = force ? 1.5 : 4;
-    env.radio(text);
+    env.radio(text, who);
+  }
+
+  // Wingman: a second pilot talks you through the flight, so the sky feels
+  // less empty. Short lines, never more than one every half minute.
+  let wingCd = 22;
+  let wingIndex = 0;
+  const WING_LINES = [
+    'Viper here. I have your wing.',
+    'Stay low and fast. The flak is thick.',
+    'Keep turning. Bandits hate a straight line.',
+    'I see smoke below. Good work.',
+    'Watch your hull. It does not come back easy.',
+    'Marker is on your scope. Go get it.',
+    'Nice flying. Keep your speed up.',
+  ];
+  function wingman(dt) {
+    if (mission.ended) return;
+    wingCd -= dt;
+    if (wingCd > 0) return;
+    wingCd = 26 + Math.random() * 20;
+    radio(WING_LINES[wingIndex % WING_LINES.length], true, 'VIPER');
+    wingIndex++;
   }
 
   const mission = { index: 0, progress: 0, base: 0, done: 0, ended: false, startedAt: 0 };
@@ -107,6 +138,8 @@ export function createGame(env) {
     { kind: 'west', need: 5, text: 'LEVEL 5 BLOCKS IN WEST CITY', hint: 'Bomb the towers in the west city.', reward: 600, where: 'west' },
     { kind: 'airbase', need: 5, text: 'WRECK THE AIRBASE: 5 TARGETS', hint: 'Parked jets, hangars and fuel tanks.', reward: 600, where: 'airbase' },
     { kind: 'base', need: 6, text: 'DESTROY THE RADAR BASE: 6 TARGETS', hint: 'Radar, launchers and tanks.', reward: 800, where: 'base' },
+    { kind: 'city', need: 3, text: 'NIGHT RAID: LEVEL 3 BLOCKS', hint: 'The city lights are on. Bomb it from above.', reward: 900, where: 'city', night: true },
+    { kind: 'base', need: 3, text: 'STORM RUN: HIT THE RADAR BASE', hint: 'Rain, wind and flak. Follow the marker.', reward: 1000, where: 'base', storm: true },
   ];
 
   // Live kill count for a site, so one blast can move the goal by several.
@@ -115,9 +148,10 @@ export function createGame(env) {
     if (kind === 'west') return env.city2 ? env.city2.destroyed : 0;
     if (kind === 'airbase') return env.airbase ? env.airbase.kills : 0;
     if (kind === 'base') return env.base ? env.base.kills : 0;
+    if (kind === 'city') return env.city ? env.city.destroyed : 0;
     return 0;
   }
-  const seen = { port: 0, west: 0, airbase: 0, base: 0 };
+  const seen = { port: 0, west: 0, airbase: 0, base: 0, city: 0 };
 
   function beginMission() {
     const m = MISSIONS[mission.index % MISSIONS.length];
@@ -210,6 +244,9 @@ export function createGame(env) {
     if (m.where === 'base' && env.base) {
       return out.set(env.base.x, env.base.y + 160, env.base.z);
     }
+    if (m.where === 'city' && env.city) {
+      return out.set(env.city.x, env.city.y + 320, env.city.z);
+    }
     if (m.where === 'air') {
       let best = null, bestD = 1e9;
       for (const e of enemies) {
@@ -238,6 +275,7 @@ export function createGame(env) {
       explode(drone.obj.position, 1.4);
       state.score += 100;
       addProgress('drones');
+      radio('Splash one. Good kill.', false, 'VIPER');
       setTimeout(() => env.resetDrone(drone, true), 2200);
     }
   }
@@ -254,6 +292,7 @@ export function createGame(env) {
       explode(e.obj.position, 1.6);
       state.score += 250;
       addProgress('jets');
+      radio('Bandit down. Keep the pressure on.', false, 'VIPER');
       setTimeout(() => env.resetEnemy(e, true), 4000);
     }
   }
@@ -517,6 +556,7 @@ export function createGame(env) {
       hullWarnCd = 14;
       radio('Hull is low. Fly carefully.', true);
     }
+    wingman(dt);
     const pitchIn = clamp1(((held('KeyW', 'ArrowUp') ? 1 : 0) - (held('KeyS', 'ArrowDown') ? 1 : 0)) + touchIn.pitch);
     const rollIn = clamp1(((held('KeyA', 'ArrowLeft') ? 1 : 0) - (held('KeyD', 'ArrowRight') ? 1 : 0)) + touchIn.roll);
     const yawIn = (held('KeyQ') ? 1 : 0) - (held('KeyE') ? 1 : 0);
@@ -705,6 +745,7 @@ export function createGame(env) {
 
   return {
     explode, fireCannon, fireMissile, updateFlight, emitExhaust,
+    damagePlayer: hitGround,
     updateDrones, updateMissiles, updateFlares, updateFx, updateEnemies,
     updateMissions, resetMissions, objectivePos, nextMission, setMission,
     toggleFlaps, launchFlares,
@@ -721,6 +762,8 @@ export function createGame(env) {
         total: MISSIONS.length,
         done: mission.done,
         where: m.where || 'air',
+        night: !!m.night,
+        storm: !!m.storm,
       };
     },
     get missions() {
