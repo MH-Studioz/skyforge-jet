@@ -135,6 +135,15 @@ export function createSound() {
     flare() {
       noiseBurst(0.25, 2200, 0.08);
     },
+    // flak gun away from the jet: a dry thump
+    flak() {
+      noiseBurst(0.22, 520, 0.09, 'lowpass');
+    },
+    // storm thunder: a long low rumble
+    thunder() {
+      noiseBurst(1.5, 150, 0.26, 'lowpass');
+      tone(46, 1.3, 0.14, 'sine', 26);
+    },
     warn() {
       tone(880, 0.12, 0.09, 'square');
     },
