@@ -6,6 +6,8 @@ export class ParticleField {
   constructor(scene, max = 6000) {
     this.max = max;
     this.cursor = 0;
+    this.time = 0;
+    this.wind = new Float32Array(max);
 
     this.positions = new Float32Array(max * 3);
     this.colors = new Float32Array(max * 3);
@@ -93,9 +95,12 @@ export class ParticleField {
     this.baseSize[i] = opts.size ?? 1;
     this.sizes[i] = this.baseSize[i];
     this.alphas[i] = opts.alpha ?? 1;
+    this.wind[i] = opts.wind ? 1 : 0;
   }
 
   update(dt) {
+    this.time += dt;
+    const now = this.time;
     const pos = this.positions, vel = this.vel;
     for (let i = 0; i < this.max; i++) {
       if (this.life[i] <= 0) continue;
@@ -103,6 +108,13 @@ export class ParticleField {
       if (this.life[i] <= 0) { this.alphas[i] = 0; continue; }
 
       const p = i * 3;
+      // smoke in a cross wind curls and twists as it rises
+      if (this.wind[i] > 0) {
+        const x = pos[p], y = pos[p + 1], z = pos[p + 2];
+        vel[p] += Math.sin(y * 0.055 + now * 2.1 + z * 0.03) * 26 * dt;
+        vel[p + 1] += (1.8 + Math.sin(x * 0.04 + now * 1.3) * 1.2) * 6 * dt;
+        vel[p + 2] += Math.cos(y * 0.05 - now * 1.7 + x * 0.03) * 26 * dt;
+      }
       const damp = 1 - Math.min(this.drag[i] * dt, 1);
       vel[p] *= damp;
       vel[p + 1] *= damp;
@@ -241,6 +253,31 @@ function tailGeometry() {
   return geo;
 }
 
+// Soft round glow, used for the navigation lights and the beacons.
+let glowTex = null;
+function glowSprite(color, size) {
+  if (!glowTex) {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    const g = cv.getContext('2d');
+    const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grd.addColorStop(0, 'rgba(255,255,255,1)');
+    grd.addColorStop(0.3, 'rgba(255,255,255,0.45)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 64, 64);
+    glowTex = new THREE.CanvasTexture(cv);
+    glowTex.colorSpace = THREE.SRGBColorSpace;
+  }
+  const mat = new THREE.SpriteMaterial({
+    map: glowTex, color, transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, opacity: 0.95, fog: false,
+  });
+  const s = new THREE.Sprite(mat);
+  s.scale.setScalar(size);
+  return s;
+}
+
 export function buildJet(opts = {}) {
   const group = new THREE.Group();
 
@@ -256,6 +293,7 @@ export function buildJet(opts = {}) {
   const glassMat = new THREE.MeshPhysicalMaterial({
     color: 0x16303f, metalness: 0.2, roughness: 0.05,
     transparent: true, opacity: 0.72, envMapIntensity: 2.2,
+    emissive: new THREE.Color(0x0d3a4c), emissiveIntensity: 0.55,
   });
 
   // fuselage (forward is -Z)
@@ -278,6 +316,27 @@ export function buildJet(opts = {}) {
   canopy.scale.set(1, 0.72, 2.4);
   canopy.position.set(0, 0.66, -2.6);
   group.add(canopy);
+
+  // lit cockpit: instrument glow and a small HUD light, warm against dusk
+  const cockpitMat = new THREE.MeshBasicMaterial({
+    color: 0x5fdcff, transparent: true, opacity: 0.5,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.34), cockpitMat);
+  panel.rotation.x = -Math.PI / 2 + 0.35;
+  panel.position.set(0, 0.52, -2.2);
+  group.add(panel);
+  const hudTint = new THREE.MeshBasicMaterial({
+    color: 0xffb347, transparent: true, opacity: 0.45,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const hudLine = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.05), hudTint);
+  hudLine.position.set(0, 0.62, -2.35);
+  hudLine.rotation.x = -0.5;
+  group.add(hudLine);
+  const cockpitLamp = glowSprite(0x8fe6ff, 1.5);
+  cockpitLamp.position.set(0, 0.78, -2.3);
+  group.add(cockpitLamp);
 
   // wings
   const wingGeo = wingGeometry();
@@ -346,6 +405,25 @@ export function buildJet(opts = {}) {
     flames.push(flame);
   }
 
+  // ---- lights: red port, green starboard, white tail strobe, nose light
+  const navLights = [];
+  const navRed = glowSprite(0xff3a2a, 1.7);
+  navRed.position.set(-6.9, 0.06, 0.5);
+  group.add(navRed);
+  navLights.push(navRed);
+  const navGreen = glowSprite(0x35ff7a, 1.7);
+  navGreen.position.set(6.9, 0.06, 0.5);
+  group.add(navGreen);
+  navLights.push(navGreen);
+
+  const strobe = glowSprite(0xffffff, 2.6);
+  strobe.position.set(0, 0.5, 5.4);
+  group.add(strobe);
+
+  const noseLamp = glowSprite(0xfff0cc, 1.6);
+  noseLamp.position.set(0, -0.35, -6.2);
+  group.add(noseLamp);
+
   // vapor
   const vaporMat = vaporRibbonMaterial(!!opts.low);
   const vapor = new THREE.Group();
@@ -363,6 +441,18 @@ export function buildJet(opts = {}) {
         f.scale.set(0.7 + t * 0.6, 0.7 + t * 0.6, 0.35 + t * 1.5);
         f.material.opacity = 0.22 + t * 0.55;
       }
+    },
+    update(t) {
+      // tail strobe: a bright double flash every second
+      const ph = (t * 0.9) % 1;
+      strobe.visible = ph < 0.06 || (ph > 0.13 && ph < 0.19);
+      // nav lights breathe a little so they read at distance
+      for (const l of navLights) {
+        l.material.opacity = 0.7 + 0.28 * Math.sin(t * 3.1 + l.position.x);
+      }
+      cockpitMat.opacity = 0.38 + 0.14 * Math.sin(t * 2.0);
+      hudTint.opacity = 0.3 + 0.18 * Math.sin(t * 2.6 + 1.0);
+      noseLamp.material.opacity = 0.55 + 0.1 * Math.sin(t * 1.4);
     },
   };
 }
