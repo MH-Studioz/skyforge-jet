@@ -4,7 +4,8 @@
 // time: a rebuild costs a GPU stall and is felt as a stutter.
 
 export function createAdaptiveResolution(opts) {
-  const { renderer, camera, post, particles, maxDpr } = opts;
+  const { renderer, camera, post, particles } = opts;
+  let maxDpr = opts.maxDpr;
   const MIN = 0.55;
   let scale = opts.startScale ?? 1;
   let acc = 0;
@@ -52,10 +53,20 @@ export function createAdaptiveResolution(opts) {
     apply();
   }
 
+  // the graphics setting can raise or lower the pixel cap
+  function setMaxDpr(value) {
+    maxDpr = Math.max(0.5, value);
+    if (scale > 1) scale = 1;
+    wait = 1;
+    upBlocked = 4;
+    apply();
+  }
+
   return {
     apply,
     adapt,
     onResize,
+    setMaxDpr,
     tick(dt) { if (upBlocked > 0) upBlocked -= dt; },
     get scale() { return scale; },
   };

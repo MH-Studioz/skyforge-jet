@@ -120,6 +120,45 @@ html, body {
 .crosshair span:nth-child(1) { width: 26px; height: 1px; }
 .crosshair span:nth-child(2) { width: 1px; height: 26px; }
 
+/* enemy lock light and the radio line */
+.lock {
+  position: absolute; left: 50%; top: 62%; transform: translateX(-50%);
+  font-size: 11px; letter-spacing: 0.24em; color: #ff5a3c;
+  padding: 5px 12px; border: 1px solid rgba(255,90,60,0.6);
+  background: rgba(40,4,2,0.5);
+  text-shadow: 0 0 16px rgba(255,70,40,0.9);
+  opacity: 0; transition: opacity 0.15s;
+}
+.lock.on { opacity: 1; animation: blink 0.55s steps(2, start) infinite; }
+@keyframes blink { to { opacity: 0.35; } }
+
+.radio {
+  position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; max-width: 76vw;
+  opacity: 0; transition: opacity 0.3s;
+}
+.radio.on { opacity: 1; }
+.radio span {
+  font-size: 8px; letter-spacing: 0.3em; color: #9ff0c8;
+  border: 1px solid rgba(110,240,190,0.5); padding: 2px 6px;
+}
+.radio b { font-size: 11px; letter-spacing: 0.1em; font-weight: 500; color: #d8fff0; }
+
+/* pause button in the top right corner */
+#pauseBtn {
+  pointer-events: auto; width: 34px; height: 26px; padding: 0;
+  font-size: 10px; letter-spacing: 0.1em; margin-bottom: 10px;
+  background: rgba(12,32,48,0.6); color: #cfeeff;
+  border: 1px solid rgba(120,210,255,0.35); box-shadow: none;
+}
+#pauseBtn:hover { background: rgba(80,200,255,0.35); }
+
+/* flare count on the touch button */
+.cnt {
+  display: block; margin-top: 2px;
+  font-size: 11px; letter-spacing: 0; font-weight: 500; color: #ffd08a;
+}
+
 /* ---------------- PANELS ---------------- */
 #start, #over {
   position: fixed; inset: 0; z-index: 6;
@@ -171,6 +210,43 @@ button:active { transform: translateY(1px); }
 .hint { margin-top: 14px; font-size: 9.5px; letter-spacing: 0.2em; opacity: 0.45; }
 .final { font-size: 13px; letter-spacing: 0.26em; margin-bottom: 26px; color: #9fc4dc; }
 .final b { font-size: 34px; color: #fff; letter-spacing: 0.06em; margin-left: 10px; }
+
+/* mission card and pause menu */
+#card, #pause {
+  position: fixed; inset: 0; z-index: 7;
+  display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 50% 45%, rgba(6,14,24,0.55), rgba(3,6,10,0.86) 75%);
+  backdrop-filter: blur(3px);
+}
+.panel.card { text-align: center; }
+.card h2 { font-size: clamp(18px, 4.6vw, 28px); line-height: 1.3; margin: 12px 0 14px; letter-spacing: 0.08em; }
+.cardHint { font-size: 11.5px; line-height: 1.6; color: #a8c6dc; margin-bottom: 18px; }
+.cardRows {
+  display: grid; gap: 7px; margin-bottom: 24px;
+  border-top: 1px solid rgba(120,210,255,0.18);
+  border-bottom: 1px solid rgba(120,210,255,0.18); padding: 14px 0;
+}
+.cardRows div { display: flex; justify-content: space-between; gap: 14px; font-size: 9.5px; letter-spacing: 0.2em; color: #7fa8c0; }
+.cardRows b { color: #ffd08a; font-weight: 500; letter-spacing: 0.1em; }
+
+button.ghost {
+  display: block; width: 100%; margin: 12px 0 0; padding: 11px 12px;
+  font-size: 9.5px; letter-spacing: 0.22em;
+  color: #9fc4dc; background: transparent;
+  border: 1px solid rgba(120,210,255,0.3); box-shadow: none;
+}
+button.ghost:hover { color: #dff2ff; border-color: rgba(120,210,255,0.7); box-shadow: none; }
+
+.best { font-size: 9.5px; letter-spacing: 0.22em; color: #ffcf8a; margin: 4px 0 16px; opacity: 0.9; }
+
+.setRows { display: grid; gap: 10px; margin: 4px 0 20px; }
+.setRow { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.setRow span { font-size: 9px; letter-spacing: 0.28em; color: #7fa8c0; }
+button.tog {
+  width: 92px; padding: 9px 0; font-size: 9px; letter-spacing: 0.2em;
+  color: #06121c; background: rgba(120,210,255,0.85); box-shadow: none;
+}
+button.tog.off { color: #9fc4dc; background: rgba(12,32,48,0.7); border: 1px solid rgba(120,210,255,0.3); }
 .final.small { font-size: 10px; margin-bottom: 22px; opacity: 0.8; }
 .final.small b { font-size: 16px; color: #ffd08a; }
 
@@ -225,6 +301,10 @@ button:active { transform: translateY(1px); }
   .hud-tl { left: 16px; top: calc(14px + env(safe-area-inset-top)); }
   .hud-tr { right: 16px; top: calc(12px + env(safe-area-inset-top)); }
   #score { font-size: 24px; }
+  .radio { bottom: calc(214px + env(safe-area-inset-bottom)); max-width: 90vw; }
+  .radio b { font-size: 10px; }
+  .lock { top: 58%; font-size: 9.5px; }
+  #pauseBtn { width: 30px; height: 24px; }
   .stat b { font-size: 18px; }
   .hud-bl { left: 16px; bottom: calc(166px + env(safe-area-inset-bottom)); width: 150px; }
   .mission { width: 190px; margin-top: 10px; }

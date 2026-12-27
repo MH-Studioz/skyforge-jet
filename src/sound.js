@@ -138,6 +138,16 @@ export function createSound() {
     warn() {
       tone(880, 0.12, 0.09, 'square');
     },
+    // enemy has a firing solution: two sharp beeps
+    lock() {
+      tone(1180, 0.07, 0.07, 'square');
+      setTimeout(() => tone(1180, 0.07, 0.07, 'square'), 120);
+    },
+    // radio squelch before a short call
+    radio() {
+      noiseBurst(0.1, 2600, 0.05);
+      tone(520, 0.05, 0.04, 'square');
+    },
     success() {
       tone(660, 0.14, 0.1, 'triangle');
       setTimeout(() => tone(880, 0.16, 0.1, 'triangle'), 130);
@@ -145,6 +155,11 @@ export function createSound() {
     },
     toggleMute() {
       muted = !muted;
+      if (master) master.gain.value = muted ? 0 : 0.9;
+      return muted;
+    },
+    setMuted(value) {
+      muted = !!value;
       if (master) master.gain.value = muted ? 0 : 0.9;
       return muted;
     },
