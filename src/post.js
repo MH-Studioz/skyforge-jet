@@ -146,6 +146,65 @@ const flareShader = {
     }`,
 };
 
+// Volumetric fog: linear depth from the depth buffer gives a distance fade
+// that also gathers warm light around the sun on screen.
+const fogShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    tDepth: { value: null },
+    uNear: { value: 2 },
+    uFar: { value: 60000 },
+    uDensity: { value: 0.000045 },
+    uFogColor: { value: new THREE.Color(0x9fb6c9) },
+    uSunColor: { value: new THREE.Color(0xffd9a6) },
+    uSun: { value: new THREE.Vector2(0.5, 0.5) },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform sampler2D tDepth;
+    uniform float uNear;
+    uniform float uFar;
+    uniform float uDensity;
+    uniform vec3 uFogColor;
+    uniform vec3 uSunColor;
+    uniform vec2 uSun;
+    varying vec2 vUv;
+    void main() {
+      vec4 c = texture2D(tDiffuse, vUv);
+      float d = texture2D(tDepth, vUv).x;
+      float z = (uNear * uFar) / max(uFar - d * (uFar - uNear), 1.0);
+      float fog = 1.0 - exp(-pow(z * uDensity, 2.0));
+      float glow = smoothstep(0.9, 0.0, distance(vUv, uSun));
+      vec3 col = mix(uFogColor, uSunColor, glow * 0.65);
+      gl_FragColor = vec4(mix(c.rgb, col, clamp(fog, 0.0, 0.8)), c.a);
+    }`,
+};
+
+// Motion blur: a short radial smear that grows with speed.
+const motionShader = {
+  uniforms: { tDiffuse: { value: null }, uAmount: { value: 0 } },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uAmount;
+    varying vec2 vUv;
+    void main() {
+      if (uAmount < 0.002) { gl_FragColor = texture2D(tDiffuse, vUv); return; }
+      vec2 dir = vUv - 0.5;
+      vec3 acc = vec3(0.0);
+      for (int i = 0; i < 6; i++) {
+        float t = float(i) / 5.0;
+        acc += texture2D(tDiffuse, vUv - dir * uAmount * 0.03 * t).rgb;
+      }
+      gl_FragColor = vec4(acc / 6.0, 1.0);
+    }`,
+};
+
 export function createPost(renderer, scene, camera, opts = {}) {
   const low = !!opts.low;
   const size = renderer.getSize(new THREE.Vector2());
@@ -155,6 +214,9 @@ export function createPost(renderer, scene, camera, opts = {}) {
     type: THREE.HalfFloatType,
     samples: low ? 0 : 2,
   });
+  const depthTex = new THREE.DepthTexture(Math.round(size.x * dpr), Math.round(size.y * dpr));
+  depthTex.type = THREE.UnsignedIntType;
+  target.depthTexture = depthTex;
 
   const composer = new EffectComposer(renderer, target);
   composer.setPixelRatio(dpr);
@@ -163,16 +225,35 @@ export function createPost(renderer, scene, camera, opts = {}) {
   composer.addPass(new RenderPass(scene, camera));
   // (bloom threshold above 1 keeps the sky from washing out)
 
-  const godPass = new ShaderPass(godRayShader(low ? 16 : 28));
+  let fogPass = null;
+  let motionPass = null;
+  if (!low) {
+    fogPass = new ShaderPass(fogShader);
+    fogPass.uniforms.tDepth.value = depthTex;
+    fogPass.uniforms.uNear.value = camera.near;
+    fogPass.uniforms.uFar.value = camera.far;
+    composer.addPass(fogPass);
+
+    motionPass = new ShaderPass(motionShader);
+    composer.addPass(motionPass);
+  }
+
+  // God rays are a 10-24 tap blur of the whole screen: a phone skips them.
+  const godPass = new ShaderPass(godRayShader(low ? 8 : 24));
+  godPass.enabled = !low;
   composer.addPass(godPass);
 
-  const anaPass = new ShaderPass(anamorphicShader(low ? 8 : 16));
-  composer.addPass(anaPass);
+  // Phones skip the lens passes: they cost two full-screen draws each.
+  let anaPass = null;
+  let flarePass = null;
+  if (!low) {
+    anaPass = new ShaderPass(anamorphicShader(12));
+    composer.addPass(anaPass);
+    flarePass = new ShaderPass(flareShader);
+    composer.addPass(flarePass);
+  }
 
-  const flarePass = new ShaderPass(flareShader);
-  composer.addPass(flarePass);
-
-  const bloom = new UnrealBloomPass(new THREE.Vector2(size.x * (low ? 0.5 : 1), size.y * (low ? 0.5 : 1)), 0.32, 0.6, 1.25);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(size.x * (low ? 0.3 : 1), size.y * (low ? 0.3 : 1)), low ? 0.34 : 0.5, 0.62, low ? 1.2 : 0.95);
   composer.addPass(bloom);
 
   composer.addPass(new OutputPass());
@@ -181,17 +262,28 @@ export function createPost(renderer, scene, camera, opts = {}) {
 
   return {
     composer,
-    render(sunScreen, sunVisible, elapsed = 0) {
+    render(sunScreen, sunVisible, elapsed = 0, speed = 0) {
+      if (fogPass) {
+        fogPass.uniforms.uSun.value.copy(sunScreen);
+        fogPass.uniforms.uNear.value = camera.near;
+        fogPass.uniforms.uFar.value = camera.far;
+      }
+      if (motionPass) {
+        motionPass.uniforms.uAmount.value = Math.max(0, Math.min(1, (speed - 190) / 320));
+      }
       godPass.uniforms.uSun.value.copy(sunScreen);
       godPass.uniforms.uStrength.value = sunVisible ? 0.22 : 0;
       godPass.uniforms.uTime.value = elapsed;
       godPass.uniforms.uAspect.value = aspect();
 
-      const d = Math.hypot(sunScreen.x - 0.5, sunScreen.y - 0.5);
-      flarePass.uniforms.uSun.value.copy(sunScreen);
-      flarePass.uniforms.uVisible.value = sunVisible ? 1 : 0;
-      flarePass.uniforms.uStretch.value = 0.12 + Math.min(0.85, d * 1.15);
-      flarePass.uniforms.uAspect.value = aspect();
+      if (flarePass) {
+        const d = Math.hypot(sunScreen.x - 0.5, sunScreen.y - 0.5);
+        flarePass.uniforms.uSun.value.copy(sunScreen);
+        flarePass.uniforms.uVisible.value = sunVisible ? 1 : 0;
+        flarePass.uniforms.uStretch.value = 0.12 + Math.min(0.85, d * 1.15);
+        flarePass.uniforms.uAspect.value = aspect();
+      }
+      void anaPass;
       composer.render();
     },
     setPixelRatio(r) {
@@ -201,7 +293,11 @@ export function createPost(renderer, scene, camera, opts = {}) {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       composer.setSize(w, h);
-      bloom.setSize(w * (low ? 0.5 : 1), h * (low ? 0.5 : 1));
+      bloom.setSize(w * (low ? 0.3 : 1), h * (low ? 0.3 : 1));
+      const r = renderer.getPixelRatio();
+      depthTex.image.width = Math.round(w * r);
+      depthTex.image.height = Math.round(h * r);
+      depthTex.needsUpdate = true;
     },
   };
 }
