@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { terrainHeight } from './world.js?v=6';
-import { glowSprite } from './jet.js?v=6';
+import { terrainHeight } from './world.js?v=9';
+import { glowSprite } from './jet.js?v=9';
 
 // Flight model, weapons and targets. Everything shared with the main loop
 // comes in through `env`, so this module owns no global state.
@@ -10,6 +10,8 @@ import { glowSprite } from './jet.js?v=6';
 //        showWarn, endGame, resetDrone, debris }
 export function createGame(env) {
   const { jet, particles, drones, missiles, state, touchIn } = env;
+  const enemies = env.enemies || [];
+  const cities = env.cities || (env.city ? [env.city] : []);
   const held = (...codes) => codes.some((c) => env.keys.has(c));
 
   const tmpV = new THREE.Vector3();
@@ -60,9 +62,13 @@ export function createGame(env) {
       shocks.push({ sprite: ring, t: 0, scale });
     }
 
-    // the blast reaches the city: charred walls, fires and collapsed blocks
-    if (env.city) {
-      const hits = env.city.damageAt(pos, 190 * scale, 70 * scale);
+    // the blast reaches a city, the port or a base
+    const hitSites = [...cities];
+    if (env.harbor) hitSites.push(env.harbor);
+    if (env.airbase) hitSites.push(env.airbase);
+    if (env.base) hitSites.push(env.base);
+    for (const site of hitSites) {
+      const hits = site.damageAt(pos, 190 * scale, 70 * scale);
       for (const h of hits) {
         hitPos.set(h.x, h.y, h.z);
         spawnBurst(hitPos, 18, 0xffc070, 60 * scale, 3.2 * scale);
@@ -74,11 +80,113 @@ export function createGame(env) {
         }
       }
     }
+    if (env.sound) env.sound.explosion(scale);
     env.fx.shake = Math.min(1, env.fx.shake + 0.35 * scale);
     // slow motion and a short camera kick when a drone goes up
     env.fx.slow = Math.max(env.fx.slow || 0, 0.45 + 0.28 * scale);
     if (env.fx.kickPos) env.fx.kickPos.copy(pos);
     env.fx.kick = Math.min(1.4, (env.fx.kick || 0) + 0.55 * scale);
+  }
+
+  // ------------------------------------------------------------- missions
+  // A chain of clear goals. Each one pays score, ammo and some hull back.
+  const MISSIONS = [
+    { kind: 'drones', need: 3, text: 'SHOOT DOWN 3 DRONES', hint: 'Drones circle the coast near your start.', reward: 300 },
+    { kind: 'port', need: 8, text: 'HIT 8 TARGETS AT THE HARBOUR', hint: 'Containers, cranes and ships. Fly to the marker.', reward: 400, where: 'port' },
+    { kind: 'jets', need: 3, text: 'SHOOT DOWN 3 ENEMY JETS', hint: 'They hunt you. Use cannon or missile.', reward: 500, where: 'air' },
+    { kind: 'west', need: 5, text: 'LEVEL 5 BLOCKS IN WEST CITY', hint: 'Bomb the towers in the west city.', reward: 600, where: 'west' },
+    { kind: 'airbase', need: 5, text: 'WRECK THE AIRBASE: 5 TARGETS', hint: 'Parked jets, hangars and fuel tanks.', reward: 600, where: 'airbase' },
+    { kind: 'base', need: 6, text: 'DESTROY THE RADAR BASE: 6 TARGETS', hint: 'Radar, launchers and tanks.', reward: 800, where: 'base' },
+  ];
+  const mission = { index: 0, progress: 0, base: 0, done: 0 };
+
+  // Live kill count for a site, so one blast can move the goal by several.
+  function siteKills(kind) {
+    if (kind === 'port') return env.harbor ? env.harbor.kills : 0;
+    if (kind === 'west') return env.city2 ? env.city2.destroyed : 0;
+    if (kind === 'airbase') return env.airbase ? env.airbase.kills : 0;
+    if (kind === 'base') return env.base ? env.base.kills : 0;
+    return 0;
+  }
+  const seen = { port: 0, west: 0, airbase: 0, base: 0 };
+
+  function beginMission() {
+    const m = MISSIONS[mission.index % MISSIONS.length];
+    mission.progress = 0;
+    mission.base = siteKills(m.kind);
+    if (m.kind in seen) seen[m.kind] = mission.base;
+    if (env.onMission) env.onMission(m, mission.index + 1);
+  }
+
+  function completeMission() {
+    const m = MISSIONS[mission.index % MISSIONS.length];
+    state.score += m.reward;
+    mission.done++;
+    state.missiles = Math.min(12, state.missiles + 2);
+    state.flares = Math.min(30, state.flares + 6);
+    state.health = Math.min(100, state.health + 15);
+    if (env.sound) env.sound.success();
+    env.showWarn(`MISSION COMPLETE +${m.reward}`, 2.2);
+    mission.index++;
+    beginMission();
+  }
+
+  function addProgress(kind, amount = 1) {
+    const m = MISSIONS[mission.index % MISSIONS.length];
+    if (!m || m.kind !== kind) return;
+    mission.progress += amount;
+    if (mission.progress >= m.need) completeMission();
+  }
+
+  function updateMissions() {
+    const m = MISSIONS[mission.index % MISSIONS.length];
+    if (!m || !(m.kind in seen)) return;
+    const now = siteKills(m.kind);
+    if (now === seen[m.kind]) return;
+    seen[m.kind] = now;
+    mission.progress = Math.max(0, now - mission.base);
+    if (mission.progress >= m.need) completeMission();
+  }
+
+  function resetMissions() {
+    mission.index = 0;
+    mission.done = 0;
+    beginMission();
+  }
+
+  // Where the player should fly for the current goal.
+  const goalV = new THREE.Vector3();
+  function objectivePos(out = goalV) {
+    const m = MISSIONS[mission.index % MISSIONS.length];
+    if (!m) return null;
+    if (m.where === 'port' && env.harbor) {
+      return out.set(env.harbor.x, env.harbor.y + 120, env.harbor.z);
+    }
+    if (m.where === 'west' && env.city2) {
+      return out.set(env.city2.x, env.city2.y + 260, env.city2.z);
+    }
+    if (m.where === 'airbase' && env.airbase) {
+      return out.set(env.airbase.x, env.airbase.y + 160, env.airbase.z);
+    }
+    if (m.where === 'base' && env.base) {
+      return out.set(env.base.x, env.base.y + 160, env.base.z);
+    }
+    if (m.where === 'air') {
+      let best = null, bestD = 1e9;
+      for (const e of enemies) {
+        if (!e.alive) continue;
+        const d = e.obj.position.distanceToSquared(jet.group.position);
+        if (d < bestD) { bestD = d; best = e; }
+      }
+      if (best) return out.copy(best.obj.position);
+    }
+    let best = null, bestD = 1e9;
+    for (const d of drones) {
+      if (!d.alive) continue;
+      const dist = d.obj.position.distanceToSquared(jet.group.position);
+      if (dist < bestD) { bestD = dist; best = d; }
+    }
+    return best ? out.copy(best.obj.position) : out.set(jet.group.position.x, 900, jet.group.position.z - 3000);
   }
 
   function damageDrone(drone, amount) {
@@ -90,30 +198,134 @@ export function createGame(env) {
       drone.obj.visible = false;
       explode(drone.obj.position, 1.4);
       state.score += 100;
+      addProgress('drones');
       setTimeout(() => env.resetDrone(drone, true), 2200);
     }
+  }
+
+  // --------------------------------------------------------- enemy jets
+  let enemyWarnCd = 0;
+  function damageEnemy(e, amount) {
+    if (!e.alive) return;
+    e.health -= amount;
+    spawnBurst(e.obj.position, 10, 0xff9a5a, 40, 2.4);
+    if (e.health <= 0) {
+      e.alive = false;
+      e.obj.visible = false;
+      explode(e.obj.position, 1.6);
+      state.score += 250;
+      addProgress('jets');
+      setTimeout(() => env.resetEnemy(e, true), 4000);
+    }
+  }
+
+  const enemyDir = new THREE.Vector3();
+  const enemyLook = new THREE.Vector3();
+  const playerPos = new THREE.Vector3();
+  function updateEnemies(dt) {
+    const elapsed = env.getElapsed();
+    playerPos.copy(jet.group.position);
+    if (enemyWarnCd > 0) enemyWarnCd -= dt;
+
+    for (const e of enemies) {
+      if (!e.alive) continue;
+      const pos = e.obj.position;
+
+      enemyDir.copy(playerPos).sub(pos);
+      const dist = enemyDir.length() || 1;
+      enemyDir.multiplyScalar(1 / dist);
+
+      // turn toward the player with a limited rate, so they can be shaken
+      const turn = 1 - Math.exp(-dt * 0.85);
+      e.dir.lerp(enemyDir, turn).normalize();
+
+      const ground = terrainHeight(pos.x, pos.z);
+      if (pos.y < ground + 220) e.dir.y = Math.max(e.dir.y, 0.6);
+      if (pos.y > 3800) e.dir.y = Math.min(e.dir.y, -0.2);
+      e.dir.normalize();
+
+      e.speed = 210 + (e.skill || 0) * 40;
+      pos.addScaledVector(e.dir, e.speed * dt);
+      e.obj.lookAt(enemyLook.copy(pos).add(e.dir));
+      e.obj.rotateZ(Math.sin(elapsed * 1.4 + (e.phase || 0)) * 0.3);
+
+      // engine trail
+      if (Math.random() < 0.5) {
+        tmpV.copy(e.dir).multiplyScalar(-40);
+        particles.spawn(pos, tmpV, { color: 0x6a6a6a, life: 0.5, size: 2.6, drag: 0.8, grow: 2.4, wind: true });
+      }
+
+      if (dist > 9000) { env.resetEnemy(e, true); continue; }
+
+      e.cd = Math.max(0, (e.cd || 0) - dt);
+      if (dist < 1400 && e.cd <= 0) {
+        tmpV.copy(playerPos).sub(pos).normalize();
+        if (tmpV.dot(e.dir) > 0.96) {
+          e.cd = 1.9 + Math.random() * 1.2;
+          for (let i = 0; i < 5; i++) {
+            particles.spawn(pos, tmpV.clone().multiplyScalar(1400 + i * 40), {
+              color: 0xffd08a, life: 0.35, size: 2.2, drag: 0.2,
+            });
+          }
+          state.health -= 3;
+          if (env.sound) env.sound.enemyShot();
+          env.fx.shake = Math.min(1, env.fx.shake + 0.22);
+          spawnBurst(playerPos, 6, 0xffd8a8, 40, 1.8);
+          if (state.health <= 0) {
+            state.health = 0;
+            explode(playerPos, 2.2);
+            env.endGame();
+            return;
+          }
+        }
+      }
+
+      // warn when an enemy sits behind the jet
+      if (enemyWarnCd <= 0) {
+        jetForward();
+        tmpV.copy(pos).sub(playerPos);
+        if (dist < 1200 && tmpV.normalize().dot(fwd) < -0.4) {
+          env.showWarn('ENEMY ON YOUR SIX', 1.0);
+          enemyWarnCd = 4;
+        }
+      }
+    }
+  }
+
+  // Nearest target inside a narrow cone ahead of the jet.
+  function aimTarget(range, cosLimit) {
+    let best = null, bestDist = 1e9;
+    const scan = (arr) => {
+      for (const t of arr) {
+        if (!t.alive) continue;
+        tmpV.copy(t.obj.position).sub(jet.group.position);
+        const dist = tmpV.length();
+        if (dist > range || dist < 1) continue;
+        if (tmpV.normalize().dot(fwd) > cosLimit && dist < bestDist) {
+          bestDist = dist;
+          best = t;
+        }
+      }
+    };
+    scan(drones);
+    scan(enemies);
+    return best;
   }
 
   function fireCannon() {
     if (state.cannonCd > 0) return;
     state.cannonCd = 0.075;
+    if (env.sound) env.sound.cannon();
     jetForward();
     const muzzle = worldV.copy(jet.group.position).addScaledVector(fwd, 9);
     particles.spawn(muzzle, tmpV.copy(fwd).multiplyScalar(1600), {
       color: 0xffe6a0, life: 0.55, size: 1.1, drag: 0.1,
     });
 
-    let best = null, bestDist = 1e9;
-    for (const d of drones) {
-      if (!d.alive) continue;
-      tmpV.copy(d.obj.position).sub(jet.group.position);
-      const dist = tmpV.length();
-      if (dist > 1600 || dist < 1) continue;
-      if (tmpV.normalize().dot(fwd) > 0.996) {
-        if (dist < bestDist) { bestDist = dist; best = d; }
-      }
-    }
-    if (best) damageDrone(best, 40);
+    const best = aimTarget(1800, 0.996);
+    if (!best) return;
+    if (best.obj.userData.enemy) damageEnemy(best, 40);
+    else damageDrone(best, 40);
   }
 
   function toggleFlaps() {
@@ -126,6 +338,7 @@ export function createGame(env) {
   function launchFlares() {
     if (state.flares <= 0) { env.showWarn('NO FLARES', 0.9); return; }
     state.flares = Math.max(0, state.flares - 4);
+    if (env.sound) env.sound.flare();
     jetForward();
     const rightV = new THREE.Vector3(1, 0, 0).applyQuaternion(jet.group.quaternion);
     for (let i = 0; i < 4; i++) {
@@ -208,18 +421,25 @@ export function createGame(env) {
     if (state.missileCd > 0 || state.missiles <= 0) return;
 
     let target = null, bestDist = 1e9;
-    for (const d of drones) {
-      if (!d.alive) continue;
-      const dist = d.obj.position.distanceTo(jet.group.position);
-      if (dist < bestDist && dist < 9000) { bestDist = dist; target = d; }
-    }
-    if (!target) { env.showWarn('NO TARGET'); return; }
+    const pick = (arr) => {
+      for (const d of arr) {
+        if (!d.alive) continue;
+        jetForward();
+        const dist = d.obj.position.distanceTo(jet.group.position);
+        tmpV.copy(d.obj.position).sub(jet.group.position).normalize();
+        if (dist < bestDist && dist < 9000 && tmpV.dot(fwd) > 0.3) { bestDist = dist; target = d; }
+      }
+    };
+    pick(enemies);
+    pick(drones);
+    if (!target) { env.showWarn('NO TARGET AHEAD'); return; }
 
     const m = missiles.find((x) => !x.alive);
     if (!m) return;
 
     state.missileCd = 0.7;
     state.missiles--;
+    if (env.sound) env.sound.missile();
     jetForward();
     m.alive = true;
     m.life = 9;
@@ -232,6 +452,7 @@ export function createGame(env) {
 
   function hitGround(dmg, text) {
     state.health -= dmg;
+    if (env.sound) env.sound.hit();
     env.fx.shake = 1;
     env.showWarn(text, 1.4);
     // kick the nose up so the player can recover
@@ -248,7 +469,15 @@ export function createGame(env) {
     const pitchIn = clamp1(((held('KeyW', 'ArrowUp') ? 1 : 0) - (held('KeyS', 'ArrowDown') ? 1 : 0)) + touchIn.pitch);
     const rollIn = clamp1(((held('KeyA', 'ArrowLeft') ? 1 : 0) - (held('KeyD', 'ArrowRight') ? 1 : 0)) + touchIn.roll);
     const yawIn = (held('KeyQ') ? 1 : 0) - (held('KeyE') ? 1 : 0);
-    const boosting = held('ShiftLeft', 'ShiftRight') || touchIn.boost;
+    // afterburner runs on energy: it drains fast and refills when you let go
+    const wantBoost = held('ShiftLeft', 'ShiftRight') || touchIn.boost;
+    const boosting = wantBoost && state.energy > 1;
+    if (boosting) {
+      state.energy = Math.max(0, state.energy - 30 * dt);
+    } else if (state.energy < 100) {
+      state.energy = Math.min(100, state.energy + 16 * dt);
+    }
+    state.boosting = boosting;
 
     // Bank control with a limit: holding A or D rolls to about 60 degrees and
     // stops there. With no input the wings level out again.
@@ -291,7 +520,12 @@ export function createGame(env) {
       env.showWarn('LEAVING ZONE');
     }
 
-    if (env.city && env.city.hitTest(pos)) hitGround(55, 'BUILDING IMPACT');
+    for (const c of cities) {
+      if (c.hitTest(pos)) { hitGround(55, 'BUILDING IMPACT'); break; }
+    }
+    if (env.harbor && env.harbor.hitTest(pos)) hitGround(55, 'PORT IMPACT');
+    if (env.airbase && env.airbase.hitTest(pos)) hitGround(55, 'AIRBASE IMPACT');
+    if (env.base && env.base.hitTest(pos)) hitGround(55, 'BASE IMPACT');
 
     const ground = terrainHeight(pos.x, pos.z);
     if (ground > 0) {
@@ -396,10 +630,16 @@ export function createGame(env) {
         if (m.pos.distanceTo(f.pos) < 45) { boom = true; break; }
       }
       if (!boom && m.target && m.target.alive && m.pos.distanceTo(m.target.obj.position) < 60) {
-        damageDrone(m.target, 120);
+        if (m.target.obj.userData.enemy) damageEnemy(m.target, 120);
+        else damageDrone(m.target, 120);
         boom = true;
       }
-      if (!boom && env.city && env.city.hitTest(m.pos)) boom = true;
+      if (!boom) {
+        for (const c of cities) if (c.hitTest(m.pos)) { boom = true; break; }
+      }
+      if (!boom && env.harbor && env.harbor.hitTest(m.pos)) boom = true;
+      if (!boom && env.airbase && env.airbase.hitTest(m.pos)) boom = true;
+      if (!boom && env.base && env.base.hitTest(m.pos)) boom = true;
       if (m.life <= 0 || m.pos.y < terrainHeight(m.pos.x, m.pos.z) + 5) boom = true;
 
       if (boom) {
@@ -410,10 +650,29 @@ export function createGame(env) {
     }
   }
 
+  beginMission();
+
   return {
     explode, fireCannon, fireMissile, updateFlight, emitExhaust,
-    updateDrones, updateMissiles, updateFlares, updateFx,
+    updateDrones, updateMissiles, updateFlares, updateFx, updateEnemies,
+    updateMissions, resetMissions, objectivePos,
     toggleFlaps, launchFlares,
     get flares() { return flares; },
+    get mission() {
+      const m = MISSIONS[mission.index % MISSIONS.length];
+      return {
+        text: m.text,
+        hint: m.hint,
+        need: m.need,
+        progress: Math.min(mission.progress, m.need),
+        number: mission.index + 1,
+        total: MISSIONS.length,
+        done: mission.done,
+        where: m.where || 'air',
+      };
+    },
+    get missions() {
+      return MISSIONS.map((m) => m.text);
+    },
   };
 }
