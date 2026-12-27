@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { createWorld, createSky, terrainHeight, SUN_DIR, CITY } from './world.js?v=5';
-import { buildJet, ParticleField, makeDrone, makeMissile } from './jet.js?v=5';
-import { createGame } from './game.js?v=5';
-import { createPost } from './post.js?v=5';
-import { createPhysics } from './physics.js?v=5';
-import { createAdaptiveResolution } from './scale.js?v=5';
-import { createTouchInput } from './touch.js?v=5';
+import { createWorld, createSky, terrainHeight, SUN_DIR, CITY } from './world.js?v=6';
+import { buildJet, ParticleField, makeDrone, makeMissile } from './jet.js?v=6';
+import { createGame } from './game.js?v=6';
+import { createPost } from './post.js?v=6';
+import { createPhysics } from './physics.js?v=6';
+import { createAdaptiveResolution } from './scale.js?v=6';
+import { createTouchInput } from './touch.js?v=6';
 
 // ---------------------------------------------------------------- renderer
 // Phones get a lower pixel cap and a resolution scaler that adapts to the
@@ -239,6 +239,7 @@ function showWarn(text, seconds = 1.2) {
 // ------------------------------------------------------------- simulation
 const game = createGame({
   scene, jet, particles, drones, missiles, state, keys, touchIn, fx,
+  city: world.city,
   debris: (pos, scale) => { if (physics) physics.burst(pos, scale); },
   getElapsed: () => elapsed,
   getMode: () => mode,
@@ -312,6 +313,34 @@ const tmpE = new THREE.Euler(0, 0, 0, 'XYZ');
 const tmpQ = new THREE.Quaternion();
 const fwd = new THREE.Vector3();
 
+// Smoke and fire climb out of the blocks the blast hit.
+const smokeV = new THREE.Vector3();
+const smokeMove = new THREE.Vector3();
+function cityFx() {
+  for (const b of world.city.burns) {
+    if (Math.random() < 0.6) {
+      smokeV.set(
+        b.x + (Math.random() - 0.5) * b.w,
+        CITY.y - 8 + b.h + Math.random() * 18,
+        b.z + (Math.random() - 0.5) * b.d
+      );
+      smokeMove.set((Math.random() - 0.5) * 8, 13 + Math.random() * 12, (Math.random() - 0.5) * 8);
+      particles.spawn(smokeV, smokeMove, {
+        color: 0x3d3d3d, life: 2.4, size: 10, drag: 0.15, grow: 4.5, wind: true,
+      });
+    }
+    if (Math.random() < 0.45) {
+      smokeV.set(
+        b.x + (Math.random() - 0.5) * b.w,
+        CITY.y - 8 + Math.min(b.h, 80) * Math.random(),
+        b.z + (Math.random() - 0.5) * b.d
+      );
+      smokeMove.set(0, 20, 0);
+      particles.spawn(smokeV, smokeMove, { color: 0xff9b3d, life: 0.55, size: 5, drag: 0.5, grow: 1.6 });
+    }
+  }
+}
+
 function menuFlight(dt) {
   // attract mode: a slow lazy turn
   tmpE.set(Math.sin(elapsed * 0.35) * 0.12 * dt, 0, Math.sin(elapsed * 0.21) * 0.5 * dt, 'XYZ');
@@ -355,10 +384,12 @@ function tick() {
   game.updateDrones(dt);
   game.updateMissiles(dt);
   game.updateFlares(dt);
+  game.updateFx(rawDt);
+  cityFx();
   jet.setControls(fx.rudder, fx.flap);
   particles.update(dt);
   if (physics && mode !== 'menu') physics.update(dt);
-  world.update(elapsed, camera, jet.group.position);
+  world.update(elapsed, camera, jet.group.position, rawDt);
   jet.update(elapsed);
   updateCamera(rawDt);
 
