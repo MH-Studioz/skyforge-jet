@@ -89,24 +89,24 @@ The game checks the frame time and adapts. On phones and small screens it starts
 | Anamorphic lens | horizontal streak pass on pixels brighter than 1.15, plus bloom |
 | Debris physics | Rapier rigid bodies: each piece flies out, spins, hits the ground and rolls to a stop |
 
-## Ideas to improve
+## Added effects
 
-Every idea below uses one of the 11 graphics keywords again, in a stronger form.
+Every idea below uses one of the 11 graphics keywords again, in a stronger form. All of them are in the game now.
 
-| Idea | Keyword |
-| --- | --- |
-| Ground haze that thickens near the coast | Volumetric clouds |
-| Sun beam shafts through the cloud deck, not only from the sun disc | God rays |
-| Lit cockpit and wing lights on the jet at dusk | PBR jet |
-| Rocket trails that twist in the wind | Particle simulation |
-| Cliffs and sea stacks cut by erosion noise | Ridged fractal terrain |
-| Trees that bend away from the jet as it passes low | Procedural foliage |
-| Tall towers with a lit beacon on top | Procedural city |
-| Ship wakes and foam on the coast line | Ocean reflections |
-| Whirlpools and stronger swell near a storm | Ocean wave spectrum |
-| Wing vapor that grows with G force, not only speed | Ray-marched vapor |
-| Lens flare that stretches as the sun leaves the frame | Anamorphic lens |
-| Slow motion and a small camera kick when a drone explodes | Debris physics |
+| Effect | Keyword | What you see |
+| --- | --- | --- |
+| Coastal haze | Volumetric clouds | Low mist puffs hug the coast, and the air fog thickens when you fly low |
+| Sun shafts | God rays | Bands of light break through the cloud deck and drift slowly |
+| Jet lights | PBR jet | Lit cockpit, red and green wing lights, and a blinking white tail strobe |
+| Wind-blown trails | Particle simulation | Missile smoke curls and twists as it rises |
+| Eroded coast | Ridged fractal terrain | Warped ridges, flat rock shelves with steep cliff faces, and tall sea stacks in the water |
+| Bending trees | Procedural foliage | Trees lean away from the jet when it passes low over them |
+| Tower beacons | Procedural city | Red lights blink on the tallest towers, each out of step with the next |
+| Ship wakes | Ocean reflections | Three boats leave foam trails, and waves wash white foam onto the coast |
+| Storm sea | Ocean wave spectrum | Stronger swell, whitecaps, a darker sky and two whirlpools |
+| G-force vapor | Ray-marched vapor | Hard turns pull vapor over the wings, even at cruise speed |
+| Stretching flare | Anamorphic lens | Coloured ghosts and a horizontal streak that grows as the sun leaves the frame |
+| Hit slow motion | Debris physics | A drone explosion slows time for a moment and kicks the camera |
 
 ## Files
 
