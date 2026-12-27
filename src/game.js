@@ -44,6 +44,10 @@ export function createGame(env) {
     spawnBurst(pos, 40, 0x3a3a3a, 26 * scale, 7.5 * scale);
     if (env.debris) env.debris(pos, scale);
     env.fx.shake = Math.min(1, env.fx.shake + 0.35 * scale);
+    // slow motion and a short camera kick when a drone goes up
+    env.fx.slow = Math.max(env.fx.slow || 0, 0.45 + 0.28 * scale);
+    if (env.fx.kickPos) env.fx.kickPos.copy(pos);
+    env.fx.kick = Math.min(1.4, (env.fx.kick || 0) + 0.55 * scale);
   }
 
   function damageDrone(drone, amount) {
@@ -181,7 +185,15 @@ export function createGame(env) {
     env.fx.throttle += (want - env.fx.throttle) * (1 - Math.exp(-dt * 4));
     jet.setThrottle(env.fx.throttle);
 
-    jet.vaporMaterial.uniforms.uIntensity.value = THREE.MathUtils.clamp((state.speed - 230) / 230, 0.06, 1);
+    // G load from the control inputs: hard turns pull vapor over the wings
+    // even below the speed where the air itself starts to condense.
+    const turnLoad = Math.abs(pitchIn) + Math.abs(rollIn) * 0.45 + Math.abs(yawIn) * 0.35;
+    const gTarget = turnLoad * (0.45 + Math.min(1, state.speed / 480));
+    env.fx.gLoad += (gTarget - env.fx.gLoad) * (1 - Math.exp(-dt * 5));
+
+    const speedVapor = THREE.MathUtils.clamp((state.speed - 230) / 230, 0.06, 1);
+    const gVapor = Math.min(0.9, env.fx.gLoad * 0.55);
+    jet.vaporMaterial.uniforms.uIntensity.value = Math.min(1.2, speedVapor + gVapor);
     jet.vaporMaterial.uniforms.uTime.value = env.getElapsed();
   }
 
@@ -237,7 +249,7 @@ export function createGame(env) {
 
       tmpV.copy(m.dir).multiplyScalar(-90);
       particles.spawn(m.pos, tmpV, {
-        color: 0xdadada, life: 0.7, size: 3.2, drag: 0.9, grow: 2.6,
+        color: 0xdadada, life: 0.9, size: 3.2, drag: 0.9, grow: 2.6, wind: true,
       });
       particles.spawn(m.pos, tmpV, {
         color: 0xffcf8a, life: 0.12, size: 2.0, drag: 1.5,
