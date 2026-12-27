@@ -45,6 +45,51 @@ html, body {
   opacity: 1;
 }
 
+/* mission block under the flight stats */
+.mission { margin-top: 14px; width: 236px; }
+.mlbl { font-size: 8px; letter-spacing: 0.24em; color: #6fd0ff; opacity: 0.6; }
+#missionText {
+  font-size: 11px; letter-spacing: 0.12em; line-height: 1.35;
+  margin-top: 4px; color: #e8f8ff; text-shadow: 0 0 12px rgba(80,200,255,0.4);
+}
+.mbar { height: 3px; margin-top: 6px; background: rgba(255,255,255,0.12); overflow: hidden; }
+.mbar i {
+  display: block; height: 100%; width: 0%;
+  background: linear-gradient(90deg, #ffcf5a, #ff8a3c);
+  box-shadow: 0 0 10px rgba(255,160,60,0.7);
+  transition: width 0.2s linear;
+}
+#waypoint { font-size: 9px; letter-spacing: 0.22em; color: #ffcf8a; margin-top: 5px; opacity: 0.85; }
+#missionHint { font-size: 9px; line-height: 1.45; color: #9fc4dc; opacity: 0.8; margin-top: 4px; }
+
+/* big banner when a new mission starts */
+#missionBanner {
+  position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%);
+  width: min(560px, 86vw); padding: 18px 26px; text-align: center;
+  background: radial-gradient(ellipse at center, rgba(4,10,18,0.62), rgba(4,10,18,0) 75%);
+  opacity: 0; transition: opacity 0.4s;
+}
+#missionBanner.show { opacity: 1; }
+#bannerTitle { font-size: 10px; letter-spacing: 0.42em; color: #ffcf8a; }
+#bannerText {
+  font-size: 22px; letter-spacing: 0.1em; line-height: 1.5;
+  margin-top: 10px; color: #ffffff;
+  text-shadow: 0 0 24px rgba(255,180,80,0.55);
+  white-space: pre-line;
+}
+
+/* mission list on the start panel */
+.brief { margin: 20px 0 16px; padding-left: 14px; border-left: 2px solid rgba(255,190,90,0.45); }
+.blbl { font-size: 9px; letter-spacing: 0.3em; color: #ffcf8a; opacity: 0.85; margin-bottom: 8px; }
+.brow { font-size: 11.5px; line-height: 1.7; color: #cfe6f5; }
+.brow b { color: #ffcf8a; margin-right: 8px; }
+.bnote { font-size: 10px; line-height: 1.6; color: #8fb0c6; margin-top: 8px; }
+
+.elbl { margin-top: 8px; }
+#energywrap { height: 4px; }
+#energywrap i { background: linear-gradient(90deg, #ffd166, #ff9f43); box-shadow: 0 0 12px rgba(255,180,80,0.65); }
+#energywrap.low i { background: linear-gradient(90deg, #ff5a3c, #ffb03c); }
+
 .hud-tr { position: absolute; right: 28px; top: 20px; text-align: right; }
 #score { font-size: 30px; letter-spacing: 0.06em; text-shadow: 0 0 16px rgba(80,200,255,0.45); }
 .lbl { font-size: 9px; letter-spacing: 0.3em; color: #6fd0ff; opacity: 0.6; }
@@ -126,6 +171,8 @@ button:active { transform: translateY(1px); }
 .hint { margin-top: 14px; font-size: 9.5px; letter-spacing: 0.2em; opacity: 0.45; }
 .final { font-size: 13px; letter-spacing: 0.26em; margin-bottom: 26px; color: #9fc4dc; }
 .final b { font-size: 34px; color: #fff; letter-spacing: 0.06em; margin-left: 10px; }
+.final.small { font-size: 10px; margin-bottom: 22px; opacity: 0.8; }
+.final.small b { font-size: 16px; color: #ffd08a; }
 
 /* ---------------- touch ---------------- */
 .touchkeys { display: none; }
@@ -180,6 +227,11 @@ button:active { transform: translateY(1px); }
   #score { font-size: 24px; }
   .stat b { font-size: 18px; }
   .hud-bl { left: 16px; bottom: calc(166px + env(safe-area-inset-bottom)); width: 150px; }
+  .mission { width: 190px; margin-top: 10px; }
+  #missionText { font-size: 10px; }
+  #bannerText { font-size: 16px; }
+  .brow { font-size: 10.5px; line-height: 1.5; }
+  .brief { margin: 12px 0 10px; }
   .crosshair { opacity: 0.4; }
 }
 
