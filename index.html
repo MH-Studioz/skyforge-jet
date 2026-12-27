@@ -6,7 +6,9 @@
 <meta name="theme-color" content="#05080d" />
 <meta name="mobile-web-app-capable" content="yes" />
 <title>SKYFORGE — Fighter Jet</title>
-<link rel="stylesheet" href="./src/style.css?v=20" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2305080d'/%3E%3Cpath d='M16 4 L20 19 L29 24 L29 27 L19 25 L16 29 L13 25 L3 27 L3 24 L12 19 Z' fill='%236fd0ff'/%3E%3C/svg%3E" />
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2305080d'/%3E%3Cpath d='M16 4 L20 19 L29 24 L29 27 L19 25 L16 29 L13 25 L3 27 L3 24 L12 19 Z' fill='%236fd0ff'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="./src/style.css?v=21" />
 </head>
 <body>
 <canvas id="scene"></canvas>
@@ -30,6 +32,7 @@
   </div>
 
   <div class="hud-tr">
+    <button id="pauseBtn" aria-label="Pause">II</button>
     <div id="score">0</div>
     <div class="lbl">SCORE</div>
   </div>
@@ -42,6 +45,8 @@
   </div>
 
   <div id="warn" class="warn"></div>
+  <div id="lock" class="lock">ENEMY LOCK · TAP FLARE</div>
+  <div id="radio" class="radio"><span>RADIO</span><b id="radioText">—</b></div>
 
   <div id="missionBanner">
     <div id="bannerTitle">MISSION 1 OF 6</div>
@@ -97,8 +102,11 @@
       <span>Hold <b>BOOST</b> for speed</span>
     </div>
 
+    <div class="best" id="bestLine"></div>
+
     <button id="startBtn">START FLIGHT</button>
-    <div class="hint desk">Use a keyboard. Press ENTER to fly.</div>
+    <button id="freshBtn" class="ghost hidden">START FROM MISSION 1</button>
+    <div class="hint desk">Use a keyboard. Press ENTER to fly. Press P to pause.</div>
     <div class="hint touchkeys">Tap START FLIGHT to fly.</div>
   </div>
 </div>
@@ -109,7 +117,7 @@
   <div id="tbtns">
     <button id="btnBoost" class="tbtn">BOOST</button>
     <button id="btnFlap" class="tbtn small">FLAP</button>
-    <button id="btnFlare" class="tbtn small">FLARE</button>
+    <button id="btnFlare" class="tbtn small">FLARE<b id="flareBtnCnt" class="cnt">16</b></button>
     <button id="btnMsl" class="tbtn">MSL</button>
     <button id="btnFire" class="tbtn">FIRE</button>
   </div>
@@ -137,6 +145,34 @@
   }
 }
 </script>
-<script type="module" src="./src/main.js?v=20"></script>
+<!-- ---------- MISSION CARD (goal before flying, medal after) ---------- -->
+<div id="card" class="hidden">
+  <div class="panel small card">
+    <div class="kicker" id="cardKicker">MISSION 1 OF 6</div>
+    <h2 id="cardTitle">SHOOT DOWN 3 DRONES</h2>
+    <div class="cardHint" id="cardHint">Drones circle the coast near your start.</div>
+    <div class="cardRows" id="cardRows"></div>
+    <button id="cardBtn">TAKE OFF</button>
+    <div class="hint desk">Press ENTER to go on</div>
+    <div class="hint touchkeys">Tap the button to go on</div>
+  </div>
+</div>
+
+<!-- ---------- PAUSE ---------- -->
+<div id="pause" class="hidden">
+  <div class="panel small">
+    <div class="kicker">PAUSED</div>
+    <h2>TAKE A BREAK</h2>
+    <div class="setRows">
+      <div class="setRow"><span>SOUND</span><button id="soundBtn" class="tog">ON</button></div>
+      <div class="setRow"><span>GRAPHICS</span><button id="qualityBtn" class="tog">HIGH</button></div>
+    </div>
+    <button id="resumeBtn">RESUME</button>
+    <button id="quitBtn" class="ghost">QUIT TO MENU</button>
+    <div class="hint desk">Press P or ESC to go on</div>
+  </div>
+</div>
+
+<script type="module" src="./src/main.js?v=21"></script>
 </body>
 </html>
