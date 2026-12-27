@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { terrainHeight } from './world.js?v=4';
+import { terrainHeight } from './world.js?v=6';
+import { glowSprite } from './jet.js?v=6';
 
 // Flight model, weapons and targets. Everything shared with the main loop
 // comes in through `env`, so this module owns no global state.
@@ -18,6 +19,10 @@ export function createGame(env) {
   const tmpE = new THREE.Euler(0, 0, 0, 'XYZ');
   const worldV = new THREE.Vector3();
   const localUp = new THREE.Vector3();
+  const upv = new THREE.Vector3(0, 1, 0);
+  const flares = [];
+  const shocks = [];
+  const hitPos = new THREE.Vector3();
 
   function jetForward() {
     return fwd.set(0, 0, -1).applyQuaternion(jet.group.quaternion);
@@ -39,10 +44,36 @@ export function createGame(env) {
   }
 
   function explode(pos, scale = 1) {
+    // fireball, white core, sparks and slow dust
     spawnBurst(pos, 46, 0xffb45a, 90 * scale, 4.2 * scale);
     spawnBurst(pos, 26, 0xffffff, 55 * scale, 3.0 * scale);
     spawnBurst(pos, 40, 0x3a3a3a, 26 * scale, 7.5 * scale);
+    spawnBurst(pos, 30, 0xfff4c6, 190 * scale, 1.5 * scale);
+    spawnBurst(pos, 34, 0x6b6257, 40 * scale, 9 * scale);
     if (env.debris) env.debris(pos, scale);
+
+    // an expanding shockwave that washes out and dies
+    if (env.scene) {
+      const ring = glowSprite(0xffe9c2, 8 * scale);
+      ring.position.copy(pos);
+      env.scene.add(ring);
+      shocks.push({ sprite: ring, t: 0, scale });
+    }
+
+    // the blast reaches the city: charred walls, fires and collapsed blocks
+    if (env.city) {
+      const hits = env.city.damageAt(pos, 190 * scale, 70 * scale);
+      for (const h of hits) {
+        hitPos.set(h.x, h.y, h.z);
+        spawnBurst(hitPos, 18, 0xffc070, 60 * scale, 3.2 * scale);
+        spawnBurst(hitPos, 12, 0xfff0c8, 130, 1.6);
+        if (h.collapse) {
+          hitPos.y += 14;
+          spawnBurst(hitPos, 30, 0x8a8175, 46, 6.5);
+          env.fx.shake = Math.min(1, env.fx.shake + 0.5);
+        }
+      }
+    }
     env.fx.shake = Math.min(1, env.fx.shake + 0.35 * scale);
     // slow motion and a short camera kick when a drone goes up
     env.fx.slow = Math.max(env.fx.slow || 0, 0.45 + 0.28 * scale);
@@ -83,6 +114,94 @@ export function createGame(env) {
       }
     }
     if (best) damageDrone(best, 40);
+  }
+
+  function toggleFlaps() {
+    state.flaps = !state.flaps;
+    env.showWarn(state.flaps ? 'FLAPS DOWN' : 'FLAPS UP', 0.9);
+  }
+
+  // Decoy flares: bright hot dots that fall away and leave smoke trails.
+  // Missiles that touch one burst on the flare, not on the jet.
+  function launchFlares() {
+    if (state.flares <= 0) { env.showWarn('NO FLARES', 0.9); return; }
+    state.flares = Math.max(0, state.flares - 4);
+    jetForward();
+    const rightV = new THREE.Vector3(1, 0, 0).applyQuaternion(jet.group.quaternion);
+    for (let i = 0; i < 4; i++) {
+      const p = new THREE.Vector3().copy(jet.group.position).addScaledVector(fwd, 3);
+      p.x += (Math.random() - 0.5) * 4;
+      p.y -= 1.4;
+      p.z += (Math.random() - 0.5) * 4;
+      const sprite = glowSprite(0xffb45a, 5.5);
+      sprite.position.copy(p);
+      if (env.scene) env.scene.add(sprite);
+
+      flares.push({
+        pos: p,
+        sprite,
+        // they keep most of the jet's speed at first, so they hang in view
+        // behind the tail, then drag slows them and they fall away
+        vel: new THREE.Vector3(
+          fwd.x * state.speed * 0.99 + rightV.x * (i - 1.5) * 5 + (Math.random() - 0.5) * 3,
+          -1 - Math.random() * 2,
+          fwd.z * state.speed * 0.99 + rightV.z * (i - 1.5) * 5 + (Math.random() - 0.5) * 3
+        ),
+        life: 3.4 + Math.random() * 0.8,
+      });
+      particles.spawn(p, tmpV.set(0, 0, 0), {
+        color: 0xfff0c0, life: 0.5, size: 4.6, drag: 0.6, grow: 1.2,
+      });
+    }
+    env.showWarn('FLARES OUT', 0.8);
+  }
+
+  function updateFx(dt) {
+    for (let i = shocks.length - 1; i >= 0; i--) {
+      const s = shocks[i];
+      s.t += dt;
+      const k = s.t / 0.8;
+      if (k >= 1) {
+        if (s.sprite.parent) s.sprite.parent.remove(s.sprite);
+        s.sprite.material.dispose();
+        shocks.splice(i, 1);
+        continue;
+      }
+      const r = (16 + k * 130) * s.scale;
+      s.sprite.scale.set(r, r, r);
+      s.sprite.material.opacity = 0.5 * (1 - k) * (1 - k);
+    }
+  }
+
+  function updateFlares(dt) {
+    for (let i = flares.length - 1; i >= 0; i--) {
+      const f = flares[i];
+      f.life -= dt;
+      if (f.life <= 0) {
+        if (f.sprite && f.sprite.parent) f.sprite.parent.remove(f.sprite);
+        if (f.sprite) f.sprite.material.dispose();
+        flares.splice(i, 1);
+        continue;
+      }
+      f.vel.y -= 14 * dt;
+      f.vel.multiplyScalar(1 - Math.min(0.15 * dt, 1));
+      f.pos.addScaledVector(f.vel, dt);
+      if (f.sprite) {
+        f.sprite.position.copy(f.pos);
+        f.sprite.material.opacity = Math.min(1, f.life * 1.4) * (0.75 + 0.25 * Math.sin(f.life * 30));
+      }
+      particles.spawn(f.pos, tmpV.set(0, 0, 0), {
+        color: 0xffe2a0, life: 0.28, size: 7.0, drag: 2,
+      });
+      particles.spawn(f.pos, tmpV.set(0, 0, 0), {
+        color: 0xffffff, life: 0.16, size: 3.4, drag: 2,
+      });
+      if (Math.random() < 0.55) {
+        particles.spawn(f.pos, tmpV.set(0, 0, 0), {
+          color: 0x9a9a9a, life: 0.9, size: 2.4, drag: 0.9, grow: 2.4, wind: true,
+        });
+      }
+    }
   }
 
   function fireMissile() {
@@ -131,21 +250,31 @@ export function createGame(env) {
     const yawIn = (held('KeyQ') ? 1 : 0) - (held('KeyE') ? 1 : 0);
     const boosting = held('ShiftLeft', 'ShiftRight') || touchIn.boost;
 
-    // gentle bank-to-level assist when nobody touches the stick
+    // Bank control with a limit: holding A or D rolls to about 60 degrees and
+    // stops there. With no input the wings level out again.
     right.set(1, 0, 0).applyQuaternion(jet.group.quaternion);
-    if (rollIn === 0 && env.getMode() === 'play') {
-      jet.group.quaternion.multiply(tmpQ.setFromAxisAngle(localUp.set(0, 0, 1), -right.y * dt * 1.1));
-    }
+    const bankNow = Math.asin(Math.max(-1, Math.min(1, right.y)));
+    const rollRate = rollIn * 1.7 - bankNow * 1.6;
 
-    tmpE.set(pitchIn * 0.95 * dt, yawIn * 0.55 * dt, rollIn * 1.9 * dt, 'XYZ');
+    tmpE.set(pitchIn * 0.95 * dt, yawIn * 0.55 * dt, rollRate * dt, 'XYZ');
     jet.group.quaternion.multiply(tmpQ.setFromEuler(tmpE)).normalize();
+
+    // Bank to turn, like a real aircraft: when a wing is down the nose walks
+    // around the horizon. This is what makes A/D and the arrow keys turn.
+    right.set(1, 0, 0).applyQuaternion(jet.group.quaternion);
+    if (Math.abs(right.y) > 0.015) {
+      const turnRate = right.y * 1.05 * Math.min(1, state.speed / 230);
+      jet.group.quaternion.premultiply(tmpQ.setFromAxisAngle(upv, turnRate * dt)).normalize();
+    }
 
     // Speeds are in metres per second. A fighter cruises near 215 m/s
     // (about 775 km/h) and reaches about 520 m/s (1870 km/h) with the
-    // afterburner. A steep climb bleeds speed, as it does in real flight.
+    // afterburner. A steep climb bleeds speed, as it does in real flight,
+    // and lowered flaps slow the jet down for a tight turn.
     jetForward();
     const climb = Math.max(0, fwd.y);
-    const targetSpeed = (boosting ? 520 : 215) * (1 - 0.3 * climb);
+    const flapDrag = state.flaps ? 0.68 : 1;
+    const targetSpeed = (boosting ? 520 : 215) * (1 - 0.3 * climb) * flapDrag;
     const spool = boosting ? 0.55 : 0.4;
     state.speed += (targetSpeed - state.speed) * (1 - Math.exp(-dt * spool));
 
@@ -161,6 +290,8 @@ export function createGame(env) {
       pos.z *= k;
       env.showWarn('LEAVING ZONE');
     }
+
+    if (env.city && env.city.hitTest(pos)) hitGround(55, 'BUILDING IMPACT');
 
     const ground = terrainHeight(pos.x, pos.z);
     if (ground > 0) {
@@ -195,6 +326,10 @@ export function createGame(env) {
     const gVapor = Math.min(0.9, env.fx.gLoad * 0.55);
     jet.vaporMaterial.uniforms.uIntensity.value = Math.min(1.2, speedVapor + gVapor);
     jet.vaporMaterial.uniforms.uTime.value = env.getElapsed();
+
+    // control surfaces move with the input, so the rudder and flaps show
+    env.fx.rudder += (yawIn - env.fx.rudder) * (1 - Math.exp(-dt * 9));
+    env.fx.flap += ((state.flaps ? 1 : 0) - env.fx.flap) * (1 - Math.exp(-dt * 5));
   }
 
   function emitExhaust() {
@@ -256,10 +391,15 @@ export function createGame(env) {
       });
 
       let boom = false;
-      if (m.target && m.target.alive && m.pos.distanceTo(m.target.obj.position) < 60) {
+      // a flare in the path takes the hit instead of the jet
+      for (const f of flares) {
+        if (m.pos.distanceTo(f.pos) < 45) { boom = true; break; }
+      }
+      if (!boom && m.target && m.target.alive && m.pos.distanceTo(m.target.obj.position) < 60) {
         damageDrone(m.target, 120);
         boom = true;
       }
+      if (!boom && env.city && env.city.hitTest(m.pos)) boom = true;
       if (m.life <= 0 || m.pos.y < terrainHeight(m.pos.x, m.pos.z) + 5) boom = true;
 
       if (boom) {
@@ -270,5 +410,10 @@ export function createGame(env) {
     }
   }
 
-  return { explode, fireCannon, fireMissile, updateFlight, emitExhaust, updateDrones, updateMissiles };
+  return {
+    explode, fireCannon, fireMissile, updateFlight, emitExhaust,
+    updateDrones, updateMissiles, updateFlares, updateFx,
+    toggleFlaps, launchFlares,
+    get flares() { return flares; },
+  };
 }
