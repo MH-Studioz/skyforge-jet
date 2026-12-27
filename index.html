@@ -9,6 +9,36 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2305080d'/%3E%3Cpath d='M16 4 L20 19 L29 24 L29 27 L19 25 L16 29 L13 25 L3 27 L3 24 L12 19 Z' fill='%236fd0ff'/%3E%3C/svg%3E" />
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2305080d'/%3E%3Cpath d='M16 4 L20 19 L29 24 L29 27 L19 25 L16 29 L13 25 L3 27 L3 24 L12 19 Z' fill='%236fd0ff'/%3E%3C/svg%3E" />
 <link rel="stylesheet" href="./src/style.css?v=21" />
+<style>
+  /* photo mode + storm flash (kept here so the main sheet stays cached) */
+  #hud .hud-tr button { pointer-events: auto; }
+  #photoBar {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
+    z-index: 7; display: flex; align-items: center; gap: 12px;
+    padding: 10px 16px;
+    background: rgba(5, 10, 16, 0.78);
+    border: 1px solid rgba(120, 210, 255, 0.25);
+    backdrop-filter: blur(6px);
+    font-size: 9px; letter-spacing: 0.18em;
+  }
+  #photoBar .pk { color: #6fd0ff; }
+  #photoBar .ph { opacity: 0.5; }
+  #photoBar button {
+    font: inherit; letter-spacing: 0.18em; padding: 7px 11px;
+    background: rgba(110, 208, 255, 0.12);
+    border: 1px solid rgba(110, 208, 255, 0.35);
+    color: #dff2ff; cursor: pointer;
+  }
+  #photoBar button:active { background: rgba(110, 208, 255, 0.32); }
+  #flash {
+    position: fixed; inset: 0; z-index: 2; pointer-events: none;
+    background: #dbe8ff; opacity: 0; transition: opacity 70ms linear;
+  }
+  @media (max-width: 640px) {
+    #photoBar { gap: 8px; padding: 8px 10px; font-size: 8px; left: 12px; right: 12px; transform: none; }
+    #photoBar .ph { display: none; }
+  }
+</style>
 </head>
 <body>
 <canvas id="scene"></canvas>
@@ -32,6 +62,7 @@
   </div>
 
   <div class="hud-tr">
+    <button id="photoBtn" aria-label="Photo mode">&#9678;</button>
     <button id="pauseBtn" aria-label="Pause">II</button>
     <div id="score">0</div>
     <div class="lbl">SCORE</div>
@@ -46,7 +77,7 @@
 
   <div id="warn" class="warn"></div>
   <div id="lock" class="lock">ENEMY LOCK · TAP FLARE</div>
-  <div id="radio" class="radio"><span>RADIO</span><b id="radioText">—</b></div>
+  <div id="radio" class="radio"><span id="radioWho">RADIO</span><b id="radioText">—</b></div>
 
   <div id="missionBanner">
     <div id="bannerTitle">MISSION 1 OF 6</div>
@@ -71,6 +102,8 @@
       <div class="brow"><b>4</b> Level 5 blocks in the west city</div>
       <div class="brow"><b>5</b> Wreck the airbase: 5 targets</div>
       <div class="brow"><b>6</b> Destroy the radar base: 6 targets</div>
+      <div class="brow"><b>7</b> Night raid: level 3 city blocks</div>
+      <div class="brow"><b>8</b> Storm run on the radar base</div>
       <div class="bnote">A marker shows your target. Finish a mission to earn score, missiles and flares.</div>
     </div>
 
@@ -92,6 +125,7 @@
       <span><b>SHIFT</b> afterburner</span>
       <span><b>SPACE</b> cannon</span>
       <span><b>F</b> missile</span>
+      <span><b>O</b> photo mode</span>
     </div>
     <div class="keys touchkeys">
       <span>Drag the left pad to steer and turn</span>
@@ -173,6 +207,15 @@
   </div>
 </div>
 
-<script type="module" src="./src/main.js?v=21"></script>
+<div id="photoBar" class="hidden">
+  <span class="pk">PHOTO MODE</span>
+  <span class="ph">ARROW KEYS ORBIT</span>
+  <button id="photoSave">SAVE IMAGE</button>
+  <button id="photoExit">EXIT</button>
+</div>
+
+<div id="flash"></div>
+
+<script type="module" src="./src/main.js?v=22"></script>
 </body>
 </html>
