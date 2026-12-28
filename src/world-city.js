@@ -8,6 +8,12 @@ function facadeTexture(seed, style) {
   const cv = document.createElement('canvas');
   cv.width = cv.height = S;
   const g = cv.getContext('2d');
+  // second sheet: only the lit rooms, so they glow warm on their own
+  const gv = document.createElement('canvas');
+  gv.width = gv.height = S;
+  const eg = gv.getContext('2d');
+  eg.fillStyle = '#000000';
+  eg.fillRect(0, 0, S, S);
   const rand = rng(seed);
 
   const GRID_X = style === 2 ? 7 : 9;
@@ -59,6 +65,18 @@ function facadeTexture(seed, style) {
       g.fillStyle = gg;
       g.fillRect(wx, wy, ww, wh);
 
+      // the same window on the glow sheet: warm offices and cool lobbies
+      if (r < 0.13) {
+        eg.fillStyle = 'rgb(255, 196, 122)';
+        eg.fillRect(wx, wy, ww, wh);
+      } else if (r < 0.22) {
+        eg.fillStyle = 'rgb(150, 198, 255)';
+        eg.fillRect(wx, wy, ww, wh);
+      } else if (r > 0.985) {
+        eg.fillStyle = 'rgb(255, 232, 180)';
+        eg.fillRect(wx, wy, ww, wh * 0.7);
+      }
+
       // half-pulled blind
       if (r > 0.64 && r < 0.72) {
         g.fillStyle = 'rgba(242,234,216,0.48)';
@@ -86,7 +104,13 @@ function facadeTexture(seed, style) {
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.anisotropy = 16;
-  return t;
+
+  const tg = new THREE.CanvasTexture(gv);
+  tg.colorSpace = THREE.SRGBColorSpace;
+  tg.wrapS = tg.wrapT = THREE.RepeatWrapping;
+  tg.anisotropy = 16;
+
+  return { map: t, glow: tg };
 }
 
 // Red beacons on the tallest towers, blinking out of step.
@@ -218,6 +242,166 @@ function roadTexture() {
 
 const ROAD_SIZE = 3000;
 
+// A lit shop sign: coloured bars and a block of neon on a dark panel. No real
+// words, so it reads as a sign from any distance.
+function signTexture(seed) {
+  const W = 256, H = 128;
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const g = cv.getContext('2d');
+  const rand = rng(seed);
+  g.fillStyle = '#0b1016';
+  g.fillRect(0, 0, W, H);
+  g.strokeStyle = '#22303c';
+  g.lineWidth = 6;
+  g.strokeRect(3, 3, W - 6, H - 6);
+
+  const cols = ['#ff5a3c', '#ffd166', '#5ad0ff', '#8affc1', '#ff8ad8', '#ffb066'];
+  const c1 = cols[Math.floor(rand() * cols.length)];
+  const c2 = cols[Math.floor(rand() * cols.length)];
+
+  // neon frame in one colour
+  g.strokeStyle = c1;
+  g.lineWidth = 4;
+  g.strokeRect(14, 14, W - 28, H - 28);
+
+  // a thick bar of the second colour, then letter-like blocks
+  g.fillStyle = c2;
+  g.fillRect(24, H * 0.55, W - 48, H * 0.16);
+  const n = 4 + Math.floor(rand() * 3);
+  const bw = (W - 70) / n;
+  for (let i = 0; i < n; i++) {
+    const x = 34 + i * bw;
+    g.fillStyle = i % 2 ? c1 : '#fff2d8';
+    g.fillRect(x, H * 0.22, bw * 0.68, H * 0.22);
+    g.fillRect(x, H * 0.3, bw * 0.68, H * 0.05);
+    if (rand() > 0.5) g.fillRect(x + bw * 0.5, H * 0.22, bw * 0.1, H * 0.22);
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+// Signs hang on the tall blocks. They hide with their block when it comes down.
+function makeSigns(site, blocks, rand) {
+  const mat = new THREE.MeshBasicMaterial({
+    map: signTexture(5),
+    transparent: true,
+    toneMapped: false,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const geo = new THREE.PlaneGeometry(1, 1);
+  const list = [];
+  for (const b of blocks) {
+    if (b.h < 150) continue;
+    if (rand() > 0.5) continue;
+    if (list.length >= 64) break;
+    const side = Math.floor(rand() * 4);
+    const w = Math.min(40, Math.max(18, b.w * 0.75));
+    const h = w * 0.44;
+    const y = site.y - 8 + b.h * (0.42 + rand() * 0.34);
+    let px = b.x, pz = b.z, rot = 0;
+    if (side === 0) { px = b.x + b.w / 2 + 1.1; rot = Math.PI / 2; }
+    else if (side === 1) { px = b.x - b.w / 2 - 1.1; rot = -Math.PI / 2; }
+    else if (side === 2) { pz = b.z + b.d / 2 + 1.1; rot = 0; }
+    else { pz = b.z - b.d / 2 - 1.1; rot = Math.PI; }
+    list.push({ b, x: px, y, z: pz, rot, w, h });
+  }
+  const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length));
+  mesh.frustumCulled = false;
+
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  const p = new THREE.Vector3();
+  const s = new THREE.Vector3();
+
+  function update() {
+    for (let i = 0; i < list.length; i++) {
+      const sg = list[i];
+      const up = sg.b.fall < 0 && sg.b.h > 30;
+      p.set(sg.x, sg.y, sg.z);
+      q.setFromEuler(e.set(0, sg.rot, 0));
+      s.set(up ? sg.w : 0.0001, up ? sg.h : 0.0001, 1);
+      m.compose(p, q, s);
+      mesh.setMatrixAt(i, m);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+  update();
+  return { mesh, update, count: list.length };
+}
+
+// Four landmark towers, taller than anything else, with a crown of light and a
+// spire. They give the skyline a shape you can read from far away.
+function makeLandmarks(site, baseTex) {
+  const group = new THREE.Group();
+  const tops = [];
+  const specs = [
+    { dx: -300, dz: 220, h: 700, w: 76 },
+    { dx: 460, dz: -360, h: 610, w: 66 },
+    { dx: 150, dz: 560, h: 560, w: 72 },
+    { dx: -600, dz: -280, h: 520, w: 62 },
+  ];
+  const bodyGeo = new THREE.BoxGeometry(1, 1, 1);
+  bodyGeo.translate(0, 0.5, 0);
+  const crownGeo = new THREE.BoxGeometry(1, 1, 1);
+  crownGeo.translate(0, 0.5, 0);
+  const spireGeo = new THREE.ConeGeometry(0.5, 1, 8);
+  spireGeo.translate(0, 0.5, 0);
+  const crownMat = new THREE.MeshBasicMaterial({ color: 0xffd9a0, toneMapped: false });
+  const spireMat = new THREE.MeshStandardMaterial({ color: 0xcfd8e2, metalness: 0.7, roughness: 0.3 });
+
+  for (let i = 0; i < specs.length; i++) {
+    const sp = specs[i];
+    const x = site.x + sp.dx;
+    const z = site.z + sp.dz;
+    const tex = baseTex[i % 3].map.clone();
+    tex.repeat.set(3.4, sp.h / 120);
+    tex.needsUpdate = true;
+    const glow = baseTex[i % 3].glow.clone();
+    glow.repeat.set(3.4, sp.h / 120);
+    glow.needsUpdate = true;
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      emissiveMap: glow,
+      emissive: new THREE.Color(0xffb066),
+      emissiveIntensity: 1.1,
+      metalness: 0.35,
+      roughness: 0.38,
+      envMapIntensity: 1.4,
+    });
+
+    const body = new THREE.Mesh(bodyGeo, mat);
+    body.position.set(x, site.y - 8, z);
+    body.scale.set(sp.w, sp.h, sp.w);
+    group.add(body);
+
+    // stepped top, then the crown light band
+    const cap = new THREE.Mesh(bodyGeo, mat);
+    cap.position.set(x, site.y - 8 + sp.h, z);
+    cap.scale.set(sp.w * 0.62, sp.h * 0.07, sp.w * 0.62);
+    group.add(cap);
+
+    const crown = new THREE.Mesh(crownGeo, crownMat);
+    crown.position.set(x, site.y - 8 + sp.h * 0.93, z);
+    crown.scale.set(sp.w * 1.06, sp.h * 0.012, sp.w * 1.06);
+    group.add(crown);
+
+    const spire = new THREE.Mesh(spireGeo, spireMat);
+    spire.position.set(x, site.y - 8 + sp.h * 1.07, z);
+    spire.scale.set(sp.w * 0.34, sp.h * 0.2, sp.w * 0.34);
+    group.add(spire);
+
+    tops.push({ x, y: site.y - 8 + sp.h * 1.27, z });
+  }
+  return { group, tops };
+}
+
+
 function makeRoads(site) {
   const tex = roadTexture();
   const cells = Math.round(ROAD_SIZE / 132);
@@ -329,24 +513,29 @@ export function createCity(site = CITY, low = false) {
   const s = new THREE.Vector3();
   const tint = new THREE.Color();
   const tops = [];
+  const litMats = [];
 
   for (const [key, list] of groups) {
     const band = Math.floor(key / 3);
     const style = key % 3;
-    const tex = baseTex[style].clone();
+    const tex = baseTex[style].map.clone();
     tex.repeat.set(CITY_BANDS[band].rx, CITY_BANDS[band].ry);
     tex.needsUpdate = true;
+    const glowTex = baseTex[style].glow.clone();
+    glowTex.repeat.set(CITY_BANDS[band].rx, CITY_BANDS[band].ry);
+    glowTex.needsUpdate = true;
 
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
-      emissiveMap: tex,
+      emissiveMap: glowTex,
       color: 0xffffff,
       metalness: 0.3,
       roughness: 0.44,
       envMapIntensity: 1.35,
-      emissive: new THREE.Color(0x2a3846),
-      emissiveIntensity: 0.42,
+      emissive: new THREE.Color(0xffb066),
+      emissiveIntensity: 0.9,
     });
+    litMats.push(mat);
 
     const mesh = new THREE.InstancedMesh(geo, mat, list.length);
     mesh.frustumCulled = false;
@@ -423,6 +612,17 @@ export function createCity(site = CITY, low = false) {
   });
   propMesh.instanceMatrix.needsUpdate = true;
   group.add(propMesh);
+
+  // Four landmark towers and the lit shop signs on the tall blocks.
+  const landmarks = makeLandmarks(CITY, baseTex);
+  group.add(landmarks.group);
+  tops.push(...landmarks.tops);
+  landmarks.group.traverse((o) => {
+    if (o.material && o.material.emissiveMap) litMats.push(o.material);
+  });
+
+  const signs = makeSigns(CITY, blocks, rand);
+  group.add(signs.mesh);
 
   const beacons = makeBeacons(tops);
   group.add(beacons.points);
@@ -509,6 +709,13 @@ export function createCity(site = CITY, low = false) {
 
   function update(dt) {
     traffic.update(dt);
+    signs.update();
+    // the day and night palettes tint the city walls; put the warm lit
+    // windows back on top of that every frame
+    for (const mat of litMats) {
+      mat.emissive.setHex(0xffb066);
+      mat.emissiveIntensity = 0.9;
+    }
     for (let i = burns.length - 1; i >= 0; i--) {
       const b = burns[i];
       if (!b.burning || b.h <= 8) burns.splice(i, 1);
