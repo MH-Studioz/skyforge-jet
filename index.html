@@ -6,6 +6,12 @@
 <meta name="theme-color" content="#05080d" />
 <meta name="mobile-web-app-capable" content="yes" />
 <title>SKYFORGE — Fighter Jet</title>
+<meta name="description" content="SKYFORGE is a free browser fighter jet game. Fly 8 missions over a coast at war: shoot drones and enemy jets, bomb the harbour and the cities, ride a storm, and fly a night raid. Plays on phone and desktop, no download." />
+<meta name="keywords" content="skyforge, fighter jet game, browser flight game, free jet game, 3d flight sim, webgl flight game, airplane game, jet fighter, dogfight game, phone flight game, no download game, air combat" />
+<meta name="author" content="MH Studioz" />
+<meta property="og:title" content="SKYFORGE — Fighter Jet" />
+<meta property="og:description" content="Free browser fighter jet game. Eight missions over a coast at war. Plays on phone and desktop." />
+<meta property="og:type" content="website" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2305080d'/%3E%3Cpath d='M16 4 L20 19 L29 24 L29 27 L19 25 L16 29 L13 25 L3 27 L3 24 L12 19 Z' fill='%236fd0ff'/%3E%3C/svg%3E" />
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2305080d'/%3E%3Cpath d='M16 4 L20 19 L29 24 L29 27 L19 25 L16 29 L13 25 L3 27 L3 24 L12 19 Z' fill='%236fd0ff'/%3E%3C/svg%3E" />
 <link rel="stylesheet" href="./src/style.css?v=27" />
@@ -243,14 +249,15 @@
     "./src/game.js?v=25": "./src/game.js?v=30",
     "./src/game.js?v=26": "./src/game.js?v=30",
     "./src/game.js?v=27": "./src/game.js?v=30",
-    "./src/world.js?v=25": "./src/world.js?v=30",
-    "./src/world.js?v=27": "./src/world.js?v=30",
+    "./src/world.js?v=25": "./src/world.js?v=32",
+    "./src/world.js?v=27": "./src/world.js?v=32",
+    "./src/world-city.js?v=26": "./src/world-city.js?v=31",
     "./src/jet.js?v=25": "./src/jet.js?v=28",
     "./src/jet.js?v=27": "./src/jet.js?v=28",
     "./src/hostiles.js?v=25": "./src/hostiles.js?v=28",
     "./src/hostiles.js?v=27": "./src/hostiles.js?v=28",
-    "./src/post.js?v=25": "./src/post.js?v=28",
-    "./src/post.js?v=27": "./src/post.js?v=28"
+    "./src/post.js?v=25": "./src/post.js?v=30",
+    "./src/post.js?v=27": "./src/post.js?v=30"
   }
 }
 </script>
@@ -357,12 +364,12 @@ addEventListener('keydown', (ev) => {
   }
 }, true);
 </script>
-<script type="module" src="./src/main.js?v=29"></script>
+<script type="module" src="./src/main.js?v=31"></script>
 <!-- extra layers: ground splat, Rayleigh sky, old town, air effects -->
 <script type="module" src="./src/extras.js?v=28"></script>
 <!-- second layer: reflections, ambient occlusion, depth of field, haze, FXAA, ground relief, leaf light -->
 <script type="module" src="./src/extras2.js?v=32"></script>
-<!-- radar, enemy markers, hit direction, kill cam frame -->
-<script type="module" src="./src/tactical.js?v=3"></script>
+<!-- radar, enemy markers, hit direction -->
+<script type="module" src="./src/tactical.js?v=5"></script>
 </body>
 </html>
