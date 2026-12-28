@@ -305,11 +305,9 @@ export function createPost(renderer, scene, camera, opts = {}) {
 
   const target = new THREE.WebGLRenderTarget(size.x * dpr, size.y * dpr, {
     type: THREE.HalfFloatType,
-    // Edge smoothing. A phone keeps the buffer single sample, because the fog
-    // pass reads the depth buffer and a multisampled depth buffer comes back
-    // noisy (white speckle on the towers). The last pass of extras2 runs FXAA
-    // on every device, so the edges still get smoothed.
-    samples: low ? 0 : 4,
+    // edges get a little smoothing on every device, so towers and wings
+    // do not stair-step
+    samples: low ? 2 : 4,
   });
   const depthTex = new THREE.DepthTexture(Math.round(size.x * dpr), Math.round(size.y * dpr));
   depthTex.type = THREE.UnsignedIntType;
@@ -322,12 +320,17 @@ export function createPost(renderer, scene, camera, opts = {}) {
   composer.addPass(new RenderPass(scene, camera));
   // (bloom threshold above 1 keeps the sky from washing out)
 
-  // Volumetric fog: one depth tap, so every device gets it.
-  const fogPass = new ShaderPass(fogShader);
-  fogPass.uniforms.tDepth.value = depthTex;
-  fogPass.uniforms.uNear.value = camera.near;
-  fogPass.uniforms.uFar.value = camera.far;
-  composer.addPass(fogPass);
+  // Volumetric fog reads the depth buffer. On a phone that buffer comes back
+  // empty and the frame turns black, so phones use the low haze in the world
+  // shader instead.
+  let fogPass = null;
+  if (!low) {
+    fogPass = new ShaderPass(fogShader);
+    fogPass.uniforms.tDepth.value = depthTex;
+    fogPass.uniforms.uNear.value = camera.near;
+    fogPass.uniforms.uFar.value = camera.far;
+    composer.addPass(fogPass);
+  }
 
   // Speed blur runs on every device; the phone version is cheaper.
   const motionPass = new ShaderPass(motionShader(low ? 4 : 6));
@@ -365,9 +368,11 @@ export function createPost(renderer, scene, camera, opts = {}) {
   return {
     composer,
     render(sunScreen, sunVisible, elapsed = 0, speed = 0) {
-      fogPass.uniforms.uSun.value.copy(sunScreen);
-      fogPass.uniforms.uNear.value = camera.near;
-      fogPass.uniforms.uFar.value = camera.far;
+      if (fogPass) {
+        fogPass.uniforms.uSun.value.copy(sunScreen);
+        fogPass.uniforms.uNear.value = camera.near;
+        fogPass.uniforms.uFar.value = camera.far;
+      }
       motionPass.uniforms.uAmount.value = Math.max(0, Math.min(1, (speed - 120) / 260));
       godPass.uniforms.uSun.value.copy(sunScreen);
       godPass.uniforms.uStrength.value = sunVisible ? 0.22 : 0;
