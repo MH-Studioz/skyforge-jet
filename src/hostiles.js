@@ -111,11 +111,17 @@ export function createHostiles(scene, sites) {
         const t = 0.04 + i * 0.07;
         const p = muzzle.clone().addScaledVector(dir, 40 + t * 200);
         o.particles.spawn(p, dir.clone().multiplyScalar(1500), {
-          color: 0xffd27a, life: 0.35, size: 1.8, drag: 0.1,
+          color: 0xffe0a0, life: 0.55, size: 3.4, drag: 0.1,
+        });
+        o.particles.spawn(p, dir.clone().multiplyScalar(1520), {
+          color: 0xffffff, life: 0.3, size: 1.6, drag: 0.1,
         });
       }
       o.particles.spawn(muzzle, new THREE.Vector3(0, 6, 0), {
-        color: 0xfff0c0, life: 0.3, size: 7, grow: 2.4,
+        color: 0xfff0c0, life: 0.35, size: 11, grow: 2.6,
+      });
+      o.particles.spawn(muzzle, new THREE.Vector3(0, 6, 0), {
+        color: 0xffffff, life: 0.22, size: 6, grow: 3,
       });
       // black flak puffs where the shell bursts
       for (let i = 0; i < 3; i++) {
@@ -127,7 +133,10 @@ export function createHostiles(scene, sites) {
           color: 0x35302b, life: 1.3, size: 11, drag: 1.4, grow: 4,
         });
         o.particles.spawn(p, new THREE.Vector3(0, 0, 0), {
-          color: 0xffa652, life: 0.35, size: 6, grow: 2.4,
+          color: 0xffa652, life: 0.4, size: 10, grow: 2.6,
+        });
+        o.particles.spawn(p, new THREE.Vector3(0, 0, 0), {
+          color: 0xffffff, life: 0.2, size: 5, grow: 3,
         });
       }
     }
@@ -136,6 +145,9 @@ export function createHostiles(scene, sites) {
     // a burst that lands close enough hurts
     if (aim.distanceTo(jetPos) < 80 && Math.random() < 0.5) {
       if (o.damage) o.damage(3 + Math.random() * 3, 'FLAK HIT');
+      // Tell the HUD where the burst came from, so the red arc points at it.
+      // After the damage call, so this cue is the last one written.
+      if (window.__skyforgeHit) window.__skyforgeHit(aim.clone(), 'FLAK');
     }
   }
 
