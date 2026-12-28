@@ -40,6 +40,9 @@ const lookShader = (steps, taps, dofTaps) => ({
     uDof: { value: 0.9 },
     uHaze: { value: 1 },
     uFxaa: { value: 1 },
+    uSun: { value: new THREE.Vector2(0.5, 0.5) },
+    uSunOn: { value: 0 },
+    uAspect: { value: 1.6 },
   },
   vertexShader: VS,
   fragmentShader: `
@@ -57,6 +60,9 @@ const lookShader = (steps, taps, dofTaps) => ({
     uniform float uDof;
     uniform float uHaze;
     uniform float uFxaa;
+    uniform vec2 uSun;
+    uniform float uSunOn;
+    uniform float uAspect;
     varying vec2 vUv;
 
     vec3 viewPosAt(vec2 uv) {
@@ -168,6 +174,43 @@ const lookShader = (steps, taps, dofTaps) => ({
           vec3 soft = acc / (float(DOFTAPS) + 2.0);
           col = mix(col, soft, clamp(coc * 0.45, 0.0, 0.5));
         }
+      }
+
+      // ---- sun flare: phones skip the lens passes in post.js, so the
+      // ghosts and the streak are drawn here instead. No extra taps for the
+      // ghosts, six taps for the streak.
+      if (uSunOn > 0.01) {
+        float core = smoothstep(0.05, 0.0, length((uv - uSun) * vec2(uAspect, 1.0)));
+        col += vec3(1.0, 0.95, 0.84) * core * 0.55 * uSunOn;
+
+        vec2 axis = vec2(0.5) - uSun;
+        for (int i = 0; i < 4; i++) {
+          float k = 0.75 + float(i) * 0.6;
+          vec2 cc = uSun + axis * k * 1.5;
+          vec2 dd = (uv - cc) * vec2(uAspect, 1.0);
+          float rad = 0.038 + float(i) * 0.022;
+          float r = length(dd);
+          float disc = smoothstep(rad, rad * 0.22, r) * 0.14;
+          float ring = smoothstep(rad * 0.66, rad * 0.9, r) *
+                       smoothstep(rad * 1.04, rad * 0.93, r) * 0.36;
+          vec3 tint = i == 0 ? vec3(0.55, 0.82, 1.0)
+                    : i == 1 ? vec3(0.80, 1.00, 0.72)
+                    : i == 2 ? vec3(1.00, 0.66, 0.38)
+                             : vec3(0.72, 0.62, 1.00);
+          col += tint * (disc + ring) * uSunOn;
+        }
+
+        float streak = 0.0;
+        for (int i = 1; i <= 6; i++) {
+          float t = float(i) / 6.0;
+          vec2 off = vec2(t * 0.10, 0.0);
+          vec3 a = texture2D(tDiffuse, clamp(uv + off, 0.0, 1.0)).rgb;
+          vec3 b = texture2D(tDiffuse, clamp(uv - off, 0.0, 1.0)).rgb;
+          float la = max(max(a.r, a.g), a.b);
+          float lb = max(max(b.r, b.g), b.b);
+          streak += (smoothstep(1.05, 3.2, la) + smoothstep(1.05, 3.2, lb)) * (1.0 - t);
+        }
+        col += vec3(0.55, 0.76, 1.0) * streak * 0.055 * uSunOn;
       }
 
       gl_FragColor = vec4(col, 1.0);
@@ -362,6 +405,7 @@ function attach(sf) {
   window.addEventListener('resize', sizeTexel);
 
   const sunView = new THREE.Vector3(0, 1, 0);
+  const sunProj = new THREE.Vector3();
   let t = 0;
 
   function frame() {
@@ -379,6 +423,17 @@ function attach(sf) {
 
     const speed = (state && state.speed) || 0;
     u.uSsr.value = (small ? 0.13 : 0.18) * (1 - Math.min(0.45, speed / 900));
+
+    // Sun on screen, for the phone flare. post.js handles the desktop one.
+    if (small && sun) {
+      sunProj.copy(sun.position).normalize();
+      sunProj.multiplyScalar(30000).add(camera.position).project(camera);
+      const on = sunProj.z < 1.2 &&
+        Math.abs(sunProj.x) < 1.4 && Math.abs(sunProj.y) < 1.4;
+      u.uSun.value.set(sunProj.x * 0.5 + 0.5, sunProj.y * 0.5 + 0.5);
+      u.uSunOn.value = on ? 1 : 0;
+      u.uAspect.value = camera.aspect;
+    }
 
     if (sun && sss) {
       sunView.copy(sun.position).normalize().transformDirection(camera.matrixWorldInverse);
