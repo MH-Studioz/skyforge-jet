@@ -11,12 +11,12 @@ import { createWeather } from './weather.js?v=25';
 import { createHostiles } from './hostiles.js?v=25';
 
 // ---------------------------------------------------------------- renderer
-// Phones get a lower pixel cap and a resolution scaler that adapts to the
-// measured frame time, so the game keeps a steady frame rate.
+// The picture draws at the full screen density (up to 2x), and a resolution
+// scaler drops it only when frames get slow.
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const isSmall = isTouch || window.innerWidth < 820;
 const useTouchUI = isSmall;
-const MAX_DPR = Math.min(window.devicePixelRatio || 1, isSmall ? 1.0 : 1.5);
+const MAX_DPR = Math.min(window.devicePixelRatio || 1, 2);
 
 const canvas = document.getElementById('scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -133,7 +133,7 @@ function renderReflection() {
 const res = createAdaptiveResolution({
   renderer, camera, post, particles,
   maxDpr: MAX_DPR,
-  startScale: isSmall ? 0.75 : 1,
+  startScale: 1,
 });
 
 // Rapier rigid bodies for explosion debris. It loads in the background, so the
@@ -163,7 +163,7 @@ let bannerTimer = 0;
 // Saved progress and settings. If the browser blocks storage the game still
 // runs, it just forgets between visits.
 const SAVE_KEY = 'skyforge.save.v1';
-const LOW_DPR = 0.7;
+const LOW_DPR = 1.0;
 const save = { mission: 0, best: 0, sound: true, low: false };
 try {
   const raw = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
@@ -648,7 +648,6 @@ function startGame(fromStart = false) {
   particles.clear();
   if (physics) physics.reset();
   hostiles.reset();
-  cine = null;
 
   ui.start.classList.add('hidden');
   ui.over.classList.add('hidden');
@@ -706,7 +705,6 @@ const game = createGame({
   base: world.base,
   sound,
   hostiles,
-  onCinematic: (pos, scale) => startCinematic(pos, scale),
   onMissionComplete: (info) => showMedal(info),
   radio: (text, who = 'CONTROL') => {
     if (mode !== 'play' && mode !== 'brief') return;
@@ -721,17 +719,9 @@ const game = createGame({
 updateBestLine();
 paintSettings();
 
-// ------------------------------------------------------- photo mode + kill cam
+// --------------------------------------------------------------- photo mode
 const photo = { yaw: 0, pitch: 0.18, dist: 130 };
 let photoShot = false;
-let cine = null;
-
-// A short cinematic for a big kill: the camera swings around the blast while
-// the game runs in slow motion.
-function startCinematic(pos, scale) {
-  if (cine || mode !== 'play') return;
-  cine = { pos: pos.clone(), t: 0, dur: 1.5 + Math.min(0.8, scale * 0.35) };
-}
 
 function togglePhoto(force) {
   const want = force === undefined ? mode !== 'photo' : force;
@@ -781,23 +771,6 @@ const camLook = new THREE.Vector3();
 const kickDir = new THREE.Vector3();
 
 function updateCamera(dt) {
-  if (cine) {
-    cine.t += dt;
-    const k = Math.min(1, cine.t / cine.dur);
-    const a = cine.t * 1.6;
-    const r = 210 - k * 90;
-    camera.position.set(
-      cine.pos.x + Math.cos(a) * r,
-      cine.pos.y + 55 + k * 40,
-      cine.pos.z + Math.sin(a) * r
-    );
-    camera.up.set(0, 1, 0);
-    camera.lookAt(cine.pos);
-    camera.fov += (56 - camera.fov) * (1 - Math.exp(-dt * 6));
-    camera.updateProjectionMatrix();
-    if (k >= 1) cine = null;
-    return;
-  }
   camGoal.set(0, 4.4, 23).applyQuaternion(jet.group.quaternion).add(jet.group.position);
   camera.position.lerp(camGoal, 1 - Math.exp(-dt * 4.5));
 
@@ -1085,5 +1058,4 @@ window.__skyforge = {
   get physics() { return physics; },
   get mode() { return mode; },
   get freeFly() { return freeFly; },
-  get cinematic() { return !!cine; },
 };
