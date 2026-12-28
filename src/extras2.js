@@ -272,6 +272,50 @@ function foliageSSS(scene) {
   return { uSss, uSunView };
 }
 
+// ------------------------------------------------------ air effect budget
+// extras.js draws the wingtip vortices, the vapor cone and the shock
+// diamonds every frame. Here they get a lower ceiling so a phone keeps its
+// frame rate, plus fewer triangles for the long vortex ribbons.
+function trimAir(small) {
+  const ex = window.__skyforgeExtras;
+  const air = ex && ex.air;
+  if (!air) return null;
+
+  // A clamping setter keeps the value in range whoever writes it last.
+  const cap = (material, key, top) => {
+    const u = material && material.uniforms && material.uniforms[key];
+    if (!u) return;
+    let v = Math.min(u.value, top);
+    Object.defineProperty(u, 'value', {
+      configurable: true,
+      get() { return v; },
+      set(next) { v = Math.min(next, top); },
+    });
+    u.value = v;
+  };
+
+  for (const m of air.vortices) cap(m.material, 'uIntensity', small ? 0.18 : 0.32);
+  cap(air.cone.material, 'uIntensity', small ? 0.14 : 0.28);
+  for (const d of air.diamonds) cap(d.material, 'uPower', small ? 0.32 : 0.5);
+
+  // Half the ribbon rows on a phone: the twist still reads, the cost does not.
+  if (small) {
+    for (const m of air.vortices) {
+      const g = m.geometry;
+      const full = g.index ? g.index.count : g.attributes.position.count;
+      g.setDrawRange(0, Math.floor((full * 0.5) / 3) * 3);
+    }
+  }
+
+  return {
+    tick(state) {
+      const mach = Math.min(1.4, ((state && state.speed) || 0) / 340);
+      // The diamonds are tiny detail: skip them when the jet is not fast.
+      for (const d of air.diamonds) d.visible = mach > 0.62;
+    },
+  };
+}
+
 // ------------------------------------------------------------------ boot
 function attach(sf) {
   const { scene, camera, renderer, post, state } = sf;
@@ -304,6 +348,7 @@ function attach(sf) {
     try { pom = pomGround(ex.ground); } catch (err) { console.warn('[skyforge] pom failed', err); }
   }
   const sss = foliageSSS(scene);
+  const air = trimAir(small);
 
   let sun = null;
   scene.traverse((o) => { if (!sun && o.isDirectionalLight) sun = o; });
@@ -340,11 +385,13 @@ function attach(sf) {
       sss.uSunView.value.copy(sunView);
       sss.uSss.value = 0.55;
     }
+
+    if (air) air.tick(state);
   }
   frame();
 
   return {
-    look, pom, sss, depth: depthTex,
+    look, pom, sss, air, depth: depthTex,
     get enabled() { return look.enabled; },
     set enabled(on) { look.enabled = on; },
   };
