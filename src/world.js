@@ -276,7 +276,17 @@ void main() {
   vec2 ds = p - uStorm;
   float swell = 1.0 + 2.8 * exp(-dot(ds, ds) / (2.0 * 3300.0 * 3300.0));
 
-  vec2 grad = waveGrad(p, uTime, swell);
+  // Distance to the beach, from the coast table. The water shallows out over
+  // the last few hundred metres, so the swell steepens and breaks there.
+  float ang = atan(p.y, p.x) / 6.2831853 + 0.5;
+  vec2 cc = texture2D(uCoast, vec2(ang, 0.5)).rg;
+  float shore = (cc.r * 65280.0 + cc.g * 255.0) / 65535.0 * 15000.0;
+  float off = length(p) - shore;
+  float shoal = 1.0 - smoothstep(0.0, 420.0, off);
+  float depthK = 1.0 - smoothstep(0.0, 300.0, off);
+
+  // shoaling: the same swell with taller, sharper crests as it nears the sand
+  vec2 grad = waveGrad(p, uTime, swell) * (1.0 + shoal * shoal * 1.35);
   // Capillary ripples: short crests that give the surface bite up close. They
   // fade out with distance, so a phone never pays for them far away.
   float camDist = length(cameraPosition - vWorldPos);
@@ -320,14 +330,24 @@ void main() {
   col += uSunColor * glint * 2.0;
 
   // ---- foam: coast line, ship wakes, storm whitecaps
-  float ang = atan(p.y, p.x) / 6.2831853 + 0.5;
-  vec2 cc = texture2D(uCoast, vec2(ang, 0.5)).rg;
-  float shore = (cc.r * 65280.0 + cc.g * 255.0) / 65535.0 * 15000.0;
-  float off = length(p) - shore;
   float n = vnoise2(p * 0.012 + uTime * 0.30) * 0.6 + vnoise2(p * 0.045 - uTime * 0.45) * 0.4;
+  float n2 = vnoise2(p * 0.190 + uTime * 0.95);
   float wash = smoothstep(0.0, 50.0, off) * (1.0 - smoothstep(70.0, 330.0, off));
   float lines = smoothstep(0.35, 0.85, sin(off * 0.042 - uTime * 1.35 + n * 5.0) * 0.5 + n * 0.75);
   float foam = wash * lines;
+
+  // Breakers: crests roll toward the sand and turn white as the water thins.
+  float ph = off * 0.0075 + uTime * 0.42 + n * 0.9;
+  float band = pow(0.5 + 0.5 * sin(ph * 6.2831853), 5.0);
+  foam += band * depthK * (0.55 + n2 * 0.6) * 1.15;
+#ifndef LOW
+  // white lace left behind each breaking crest
+  float lace = smoothstep(0.35, 0.95, band + n2 * 0.55 - 0.25);
+  foam += lace * depthK * 0.55;
+#endif
+  // the thin lip of water that runs up the sand
+  float lip = smoothstep(-30.0, 6.0, off) * (1.0 - smoothstep(10.0, 46.0, off)) * (0.55 + n * 0.6);
+  foam += lip;
 
   float w = 0.0;
 #ifndef LOW
@@ -341,7 +361,7 @@ void main() {
   foam += cap * 0.85;
 
   foam = clamp(foam, 0.0, 1.0);
-  col = mix(col, vec3(0.84, 0.91, 0.96), foam * 0.85);
+  col = mix(col, vec3(0.93, 0.97, 1.0), foam * 0.92);
 
   float dist = length(cameraPosition - vWorldPos);
   col = mix(col, uHorizon, smoothstep(9000.0, 30000.0, dist) * 0.85);
