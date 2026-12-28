@@ -146,15 +146,15 @@ const flareShader = {
     }`,
 };
 
-// Volumetric fog: linear depth from the depth buffer gives a distance fade
-// that also gathers warm light around the sun on screen.
+// Volumetric fog: linear depth from the depth buffer gives a distance fade,
+// low air between the hills, and warm light gathered around the sun on screen.
 const fogShader = {
   uniforms: {
     tDiffuse: { value: null },
     tDepth: { value: null },
     uNear: { value: 2 },
     uFar: { value: 60000 },
-    uDensity: { value: 0.000045 },
+    uDensity: { value: 0.000062 },
     uFogColor: { value: new THREE.Color(0x9fb6c9) },
     uSunColor: { value: new THREE.Color(0xffd9a6) },
     uSun: { value: new THREE.Vector2(0.5, 0.5) },
@@ -179,12 +179,12 @@ const fogShader = {
       float fog = 1.0 - exp(-pow(z * uDensity, 2.0));
       float glow = smoothstep(0.9, 0.0, distance(vUv, uSun));
       vec3 col = mix(uFogColor, uSunColor, glow * 0.65);
-      gl_FragColor = vec4(mix(c.rgb, col, clamp(fog, 0.0, 0.8)), c.a);
+      gl_FragColor = vec4(mix(c.rgb, col, clamp(fog, 0.0, 0.78)), c.a);
     }`,
 };
 
-// Motion blur: a short radial smear that grows with speed. A phone uses three
-// taps instead of six, so the effect still reads but costs half as much.
+// Motion blur: a short radial smear that grows with speed. It starts as soon
+// as the jet gets fast, so the speed reads on the screen.
 const motionShader = (taps) => ({
   defines: { TAPS: taps },
   uniforms: { tDiffuse: { value: null }, uAmount: { value: 0 } },
@@ -201,7 +201,7 @@ const motionShader = (taps) => ({
       vec3 acc = vec3(0.0);
       for (int i = 0; i < TAPS; i++) {
         float t = float(i) / float(TAPS - 1);
-        acc += texture2D(tDiffuse, vUv - dir * uAmount * 0.03 * t).rgb;
+        acc += texture2D(tDiffuse, vUv - dir * uAmount * 0.05 * t).rgb;
       }
       gl_FragColor = vec4(acc / float(TAPS), 1.0);
     }`,
@@ -213,10 +213,10 @@ const gradeShader = {
   uniforms: {
     tDiffuse: { value: null },
     uTime: { value: 0 },
-    uVignette: { value: 0.42 },
-    uGrain: { value: 0.02 },
-    uSat: { value: 1.14 },
-    uAberration: { value: 0.0016 },
+    uVignette: { value: 0.44 },
+    uGrain: { value: 0.022 },
+    uSat: { value: 1.2 },
+    uAberration: { value: 0.0018 },
   },
   vertexShader: `
     varying vec2 vUv;
@@ -243,13 +243,13 @@ const gradeShader = {
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
 
       // split tone: shadows lean blue, highlights lean warm
-      vec3 cool = vec3(0.93, 1.00, 1.07);
-      vec3 warm = vec3(1.06, 1.00, 0.91);
+      vec3 cool = vec3(0.91, 1.00, 1.09);
+      vec3 warm = vec3(1.08, 1.00, 0.89);
       col *= mix(cool, warm, smoothstep(0.08, 0.95, luma));
 
       col = mix(vec3(luma), col, uSat);
       // a gentle film contrast lifts the mid tones and keeps the blacks black
-      col = clamp((col - 0.5) * 1.07 + 0.5, 0.0, 4.0);
+      col = clamp((col - 0.5) * 1.12 + 0.5, 0.0, 4.0);
 
       float vig = 1.0 - uVignette * pow(clamp(length(dir) * 1.25, 0.0, 1.0), 2.6);
       col *= vig;
@@ -261,10 +261,44 @@ const gradeShader = {
     }`,
 };
 
+// Soft sun shadows for small screens. The world only sets the shadow flags on
+// desktop, so the flags and the light are set up here for phones. Big meshes
+// (sky, ocean, terrain) receive the shadow but do not throw it, which keeps
+// the extra draw cheap.
+function enableSoftShadows(renderer, scene) {
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const sun = scene.children.find((o) => o.isDirectionalLight);
+  if (!sun) return;
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.bias = -0.0008;
+  sun.shadow.radius = 4;
+  const sc = sun.shadow.camera;
+  sc.left = -1400; sc.right = 1400; sc.top = 1400; sc.bottom = -1400;
+  sc.near = 200; sc.far = 9000;
+  sc.updateProjectionMatrix();
+  if (sun.target && !sun.target.parent) scene.add(sun.target);
+
+  scene.traverse((o) => {
+    if (!o.isMesh && !o.isInstancedMesh) return;
+    const geo = o.geometry;
+    if (!geo) return;
+    if (!geo.boundingSphere) geo.computeBoundingSphere();
+    const r = geo.boundingSphere ? geo.boundingSphere.radius : 0;
+    o.receiveShadow = true;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const solid = mats.length > 0 && mats.every((m) => m && !m.transparent);
+    if (solid && r > 0 && r < 3000) o.castShadow = true;
+  });
+}
+
 export function createPost(renderer, scene, camera, opts = {}) {
   const low = !!opts.low;
   const size = renderer.getSize(new THREE.Vector2());
   const dpr = renderer.getPixelRatio();
+
+  if (low) enableSoftShadows(renderer, scene);
 
   const target = new THREE.WebGLRenderTarget(size.x * dpr, size.y * dpr, {
     type: THREE.HalfFloatType,
@@ -283,17 +317,15 @@ export function createPost(renderer, scene, camera, opts = {}) {
   composer.addPass(new RenderPass(scene, camera));
   // (bloom threshold above 1 keeps the sky from washing out)
 
-  let fogPass = null;
-  if (!low) {
-    fogPass = new ShaderPass(fogShader);
-    fogPass.uniforms.tDepth.value = depthTex;
-    fogPass.uniforms.uNear.value = camera.near;
-    fogPass.uniforms.uFar.value = camera.far;
-    composer.addPass(fogPass);
-  }
+  // Volumetric fog: one depth tap, so every device gets it.
+  const fogPass = new ShaderPass(fogShader);
+  fogPass.uniforms.tDepth.value = depthTex;
+  fogPass.uniforms.uNear.value = camera.near;
+  fogPass.uniforms.uFar.value = camera.far;
+  composer.addPass(fogPass);
 
   // Speed blur runs on every device; the phone version is cheaper.
-  const motionPass = new ShaderPass(motionShader(low ? 3 : 6));
+  const motionPass = new ShaderPass(motionShader(low ? 4 : 6));
   composer.addPass(motionPass);
 
   // God rays are a 10-24 tap blur of the whole screen: a phone skips them.
@@ -315,9 +347,10 @@ export function createPost(renderer, scene, camera, opts = {}) {
   composer.addPass(bloom);
 
   const gradePass = new ShaderPass(gradeShader);
-  gradePass.uniforms.uVignette.value = low ? 0.3 : 0.42;
-  gradePass.uniforms.uGrain.value = low ? 0.01 : 0.02;
-  gradePass.uniforms.uAberration.value = low ? 0 : 0.0016;
+  gradePass.uniforms.uVignette.value = low ? 0.36 : 0.44;
+  gradePass.uniforms.uGrain.value = low ? 0.014 : 0.022;
+  gradePass.uniforms.uAberration.value = low ? 0.0008 : 0.0018;
+  gradePass.uniforms.uSat.value = low ? 1.16 : 1.2;
   composer.addPass(gradePass);
 
   composer.addPass(new OutputPass());
@@ -327,12 +360,10 @@ export function createPost(renderer, scene, camera, opts = {}) {
   return {
     composer,
     render(sunScreen, sunVisible, elapsed = 0, speed = 0) {
-      if (fogPass) {
-        fogPass.uniforms.uSun.value.copy(sunScreen);
-        fogPass.uniforms.uNear.value = camera.near;
-        fogPass.uniforms.uFar.value = camera.far;
-      }
-      motionPass.uniforms.uAmount.value = Math.max(0, Math.min(1, (speed - 190) / 320));
+      fogPass.uniforms.uSun.value.copy(sunScreen);
+      fogPass.uniforms.uNear.value = camera.near;
+      fogPass.uniforms.uFar.value = camera.far;
+      motionPass.uniforms.uAmount.value = Math.max(0, Math.min(1, (speed - 120) / 260));
       godPass.uniforms.uSun.value.copy(sunScreen);
       godPass.uniforms.uStrength.value = sunVisible ? 0.22 : 0;
       godPass.uniforms.uTime.value = elapsed;
