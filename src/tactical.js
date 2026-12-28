@@ -124,6 +124,20 @@ const CSS = `
     rgba(255, 40, 20, 0) 46%, rgba(255, 40, 20, 0.42) 100%);
 }
 #hitFlash.on { opacity: 1; }
+#killcam {
+  position: absolute; inset: 0; opacity: 0; transition: opacity 0.22s linear;
+}
+#killcam.on { opacity: 1; }
+#killcam b {
+  position: absolute; left: 0; width: 100%; height: 7.5vh; background: #000;
+}
+#killcam b.t { top: 0; }
+#killcam b.b { bottom: 0; }
+#killcam span {
+  position: absolute; left: 0; width: 100%; top: calc(7.5vh + 9px); text-align: center;
+  font-size: 9px; letter-spacing: 0.34em; color: #ffd9cf;
+  text-shadow: 0 0 10px rgba(255, 70, 40, 0.85);
+}
 @media (max-width: 640px) {
   #radar { left: 8px; width: 112px; height: 112px; top: 57%; }
   #radar .rh { font-size: 7px; }
@@ -132,7 +146,7 @@ const CSS = `
 }
 `;
 
-let root = null, ring = null, txt = null, flash = null;
+let root = null, ring = null, txt = null, flash = null, cineEl = null;
 let radarCv = null, radarCtx = null, radarScale = 1;
 let contactEls = [];
 let useSmall = false;
@@ -178,6 +192,12 @@ function makeRadar(hud) {
   root.appendChild(txt);
   root.appendChild(contacts);
   hud.appendChild(root);
+
+  // Kill cam frame: black bars and a label while the camera orbits a kill.
+  cineEl = document.createElement('div');
+  cineEl.id = 'killcam';
+  cineEl.innerHTML = '<b class="t"></b><b class="b"></b><span>KILL CAM</span>';
+  hud.appendChild(cineEl);
 
   radarCv = cv;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -506,6 +526,7 @@ function loop(now) {
   }
 
   if (root) root.style.display = visible ? '' : 'none';
+  if (cineEl) cineEl.classList.toggle('on', !!sf.cinematic && visible);
   if (!visible) return;
 
   radarAcc += dt;
