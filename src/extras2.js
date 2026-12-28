@@ -10,6 +10,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 //   * FXAA (smooth edges, cheap)
 //   * parallax occlusion mapping on the ground splat from extras.js
 //   * subsurface scattering on the trees (sun glows through leaves)
+//   * rain drops on the lens in storm missions
 // Volumetric fog, motion blur, bloom, god rays, lens flare and colour grade
 // already live in src/post.js. Browsers have no tessellation shader, so fine
 // ground relief is done with parallax mapping instead.
@@ -43,6 +44,7 @@ const lookShader = (steps, taps, dofTaps) => ({
     uSun: { value: new THREE.Vector2(0.5, 0.5) },
     uSunOn: { value: 0 },
     uAspect: { value: 1.6 },
+    uRain: { value: 0 },
   },
   vertexShader: VS,
   fragmentShader: `
@@ -63,7 +65,46 @@ const lookShader = (steps, taps, dofTaps) => ({
     uniform vec2 uSun;
     uniform float uSunOn;
     uniform float uAspect;
+    uniform float uRain;
     varying vec2 vUv;
+
+    float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+    // Rain on the lens: two layers of drops that slide down the glass. Each
+    // drop bends the picture behind it and holds a small bright bead, so a
+    // storm mission reads as wet glass, not as a blue filter.
+    void rainGlass(vec2 uv, inout vec3 col) {
+      vec2 g = uv * vec2(uAspect, 1.0);
+      vec2 bend = vec2(0.0);
+      float shine = 0.0;
+      for (int L = 0; L < 2; L++) {
+        float sc = L == 0 ? 11.0 : 23.0;
+        float spd = L == 0 ? 0.30 : 0.13;
+        vec2 p = g * sc;
+        p.y -= uTime * spd * sc * 6.0;
+        vec2 id = floor(p);
+        vec2 f = fract(p) - 0.5;
+        float a = h21(id + float(L) * 17.3);
+        float b = h21(id + float(L) * 5.1 + 3.7);
+        float c = h21(id + float(L) * 9.7 + 1.3);
+        // only some cells hold a drop, and the big layer is the sparse one
+        float on = step(L == 0 ? 0.55 : 0.42, a);
+        float rad = (L == 0 ? 0.30 : 0.19) + b * 0.10;
+        vec2 ctr = vec2((c - 0.5) * 0.5, (a - 0.5) * 0.45);
+        vec2 d = f - ctr;
+        d.y *= 0.78;                       // a drop is taller than it is wide
+        float r = length(d) / rad;
+        float m = (1.0 - smoothstep(0.70, 1.0, r)) * on;
+        bend += normalize(d + vec2(1e-5)) * m * 0.0060;
+        float bead = smoothstep(0.34, 0.0, length(d - vec2(-0.28, -0.26) * rad));
+        shine += bead * m;
+      }
+      vec3 wet = texture2D(tDiffuse, clamp(uv + bend * uRain, 0.0, 1.0)).rgb;
+      wet += vec3(0.60, 0.72, 0.88) * shine * 0.34;
+      // the glass takes a little light away from the picture behind it
+      wet *= 1.0 - 0.06 * uRain;
+      col = mix(col, wet, uRain);
+    }
 
     vec3 viewPosAt(vec2 uv) {
       float d = texture2D(tDepth, uv).x;
@@ -212,6 +253,8 @@ const lookShader = (steps, taps, dofTaps) => ({
         }
         col += vec3(0.55, 0.76, 1.0) * streak * 0.055 * uSunOn;
       }
+
+      if (uRain > 0.01) rainGlass(uv, col);
 
       gl_FragColor = vec4(col, 1.0);
     }`,
@@ -407,6 +450,17 @@ function attach(sf) {
   const sunView = new THREE.Vector3(0, 1, 0);
   const sunProj = new THREE.Vector3();
   let t = 0;
+  let rainMix = 0;
+
+  // Rain on the glass only in a storm mission. The value eases in and out so
+  // the drops do not pop when the mission changes.
+  function stormNow() {
+    try {
+      return !!(sf.mode === 'play' && sf.game && sf.game.mission.storm);
+    } catch (err) {
+      return false;
+    }
+  }
 
   function frame() {
     requestAnimationFrame(frame);
@@ -440,6 +494,11 @@ function attach(sf) {
       sss.uSunView.value.copy(sunView);
       sss.uSss.value = 0.55;
     }
+
+    // rain on the glass in a storm mission, eased so it does not pop
+    const wantRain = stormNow() ? 1 : 0;
+    rainMix += (wantRain - rainMix) * 0.06;
+    u.uRain.value = rainMix;
 
     if (air) air.tick(state);
   }
