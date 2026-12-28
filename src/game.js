@@ -344,12 +344,18 @@ export function createGame(env) {
         tmpV.copy(playerPos).sub(pos).normalize();
         if (tmpV.dot(e.dir) > 0.96) {
           e.cd = 1.9 + Math.random() * 1.2;
-          for (let i = 0; i < 5; i++) {
-            particles.spawn(pos, tmpV.clone().multiplyScalar(1400 + i * 40), {
-              color: 0xffd08a, life: 0.35, size: 2.2, drag: 0.2,
+          // A long, bright tracer line: the player has to see the burst
+          // coming from behind, not only hear it.
+          for (let i = 0; i < 7; i++) {
+            particles.spawn(pos, tmpV.clone().multiplyScalar(1400 + i * 45), {
+              color: 0xffe0a0, life: 0.55, size: 3.6, drag: 0.15,
             });
           }
+          particles.spawn(pos, tmpV.clone().multiplyScalar(1500), {
+            color: 0xffffff, life: 0.4, size: 2.2, drag: 0.15,
+          });
           state.health -= 3;
+          if (window.__skyforgeHit) window.__skyforgeHit(pos, 'GUNFIRE');
           state.lock = 2.2;
           if (env.sound) env.sound.enemyShot();
           radio('Enemy fire. Break now.', true);
@@ -404,7 +410,10 @@ export function createGame(env) {
     jetForward();
     const muzzle = worldV.copy(jet.group.position).addScaledVector(fwd, 9);
     particles.spawn(muzzle, tmpV.copy(fwd).multiplyScalar(1600), {
-      color: 0xffe6a0, life: 0.55, size: 1.1, drag: 0.1,
+      color: 0xffe6a0, life: 0.7, size: 2.6, drag: 0.1,
+    });
+    particles.spawn(muzzle, tmpV.copy(fwd).multiplyScalar(1700), {
+      color: 0xffffff, life: 0.45, size: 1.5, drag: 0.1,
     });
 
     const best = aimTarget(1800, 0.996);
@@ -427,12 +436,12 @@ export function createGame(env) {
     radio('Flares out.', true);
     jetForward();
     const rightV = new THREE.Vector3(1, 0, 0).applyQuaternion(jet.group.quaternion);
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 6; i++) {
       const p = new THREE.Vector3().copy(jet.group.position).addScaledVector(fwd, 3);
       p.x += (Math.random() - 0.5) * 4;
       p.y -= 1.4;
       p.z += (Math.random() - 0.5) * 4;
-      const sprite = glowSprite(0xffb45a, 5.5);
+      const sprite = glowSprite(0xffb45a, 8.0);
       sprite.position.copy(p);
       if (env.scene) env.scene.add(sprite);
 
@@ -446,10 +455,13 @@ export function createGame(env) {
           -1 - Math.random() * 2,
           fwd.z * state.speed * 0.99 + rightV.z * (i - 1.5) * 5 + (Math.random() - 0.5) * 3
         ),
-        life: 3.4 + Math.random() * 0.8,
+        life: 4.2 + Math.random() * 0.9,
       });
       particles.spawn(p, tmpV.set(0, 0, 0), {
-        color: 0xfff0c0, life: 0.5, size: 4.6, drag: 0.6, grow: 1.2,
+        color: 0xfff0c0, life: 0.6, size: 6.4, drag: 0.6, grow: 1.4,
+      });
+      particles.spawn(p, tmpV.set(0, 0, 0), {
+        color: 0xffffff, life: 0.22, size: 2.6, drag: 1.4, grow: 2.0,
       });
     }
     env.showWarn('FLARES OUT', 0.8);
@@ -529,6 +541,7 @@ export function createGame(env) {
     if (env.sound) env.sound.hit();
     env.fx.shake = 1;
     env.showWarn(text, 1.4);
+    if (window.__skyforgeHit) window.__skyforgeHit(null, text || 'IMPACT');
     // kick the nose up so the player can recover
     jet.group.quaternion.multiply(tmpQ.setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.22));
     if (state.health <= 0) {
