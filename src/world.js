@@ -474,8 +474,9 @@ function getErosionTexture() {
   g.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(cv);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(56, 56);
-  t.anisotropy = 8;
+  // a far tighter repeat: rock, sand and grass now keep grain from the air
+  t.repeat.set(180, 180);
+  t.anisotropy = 16;
   erosionTex = t;
   return t;
 }
@@ -532,7 +533,7 @@ function createTerrain(low) {
     vertexColors: true,
     map: erosion,
     bumpMap: erosion,
-    bumpScale: 0.35,
+    bumpScale: 0.6,
     roughness: 0.95,
     metalness: 0.02,
     flatShading: true,
