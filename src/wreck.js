@@ -24,6 +24,12 @@
 // 6. Debris in the sky: every blast threw dark plates high into the air and
 //    they hung there for half a minute. Only show a plate once it is near the
 //    ground, and use a lighter metal.
+//
+// 7. The black thing in the view: during a hard turn the camera lags and slides
+//    close to the jet, so the plane fills the middle of the screen. Its metal
+//    has no bright sky to mirror from that angle, so it draws almost black.
+//    Keep the camera at a safe distance, and give the jet body, the dark trim
+//    and the glass a lighter colour, so the plane never reads as a black blob.
 import { terrainHeight } from './world.js?v=21';
 
 const hold = { mode: '', y: 0 };
@@ -118,19 +124,71 @@ function watchInput(draw) {
   window.addEventListener('pointercancel', () => { drag = null; });
 }
 
+// The plane must never sit on the lens. The camera follows with a delay, so a
+// quick turn can bring it right up to the tail, and then the dark hull fills
+// the middle of the screen. Push it back to a safe distance.
+const MIN_CAM = 17;
+function keepBack(sf, cam) {
+  const jet = sf.jet && sf.jet.group;
+  if (!jet) return;
+  const dx = cam.position.x - jet.position.x;
+  const dy = cam.position.y - jet.position.y;
+  const dz = cam.position.z - jet.position.z;
+  const d = Math.hypot(dx, dy, dz);
+  if (d < 0.001 || d >= MIN_CAM) return;
+  const k = MIN_CAM / d;
+  cam.position.set(jet.position.x + dx * k, jet.position.y + dy * k, jet.position.z + dz * k);
+}
+
 // The game sets the camera just before every draw, so take our place there.
 function patchRender(r) {
   if (patched) return;
   patched = true;
   const draw = r.render.bind(r);
   r.render = function (scene, cam) {
-    // Only the flight camera. The look passes draw with their own camera, and
-    // moving that one turns the whole screen black.
+    // only the flight camera: the look passes draw with their own camera, and
+    // moving that one turns the screen black
     const sf = window.__skyforge;
-    if (spec.on && sf && cam === sf.camera) placeSpec(cam);
+    if (sf && cam === sf.camera) {
+      if (spec.on) placeSpec(cam);
+      else if (sf.mode === 'play') keepBack(sf, cam);
+    }
     draw(scene, cam);
   };
   watchInput(r);
+}
+
+// ---------------------------------------------------------------------- jet
+// The player jet is dark metal with a dark glass canopy. From below and behind
+// it mirrors the ground, so it turns into a black shape. Lift the body and the
+// trim, and let the glass hold a little sky.
+let jetDone = false;
+function lightenJet() {
+  if (jetDone) return;
+  const sf = window.__skyforge;
+  const group = sf && sf.jet && sf.jet.group;
+  if (!group) return;
+  jetDone = true;
+  group.traverse((o) => {
+    const m = o.material;
+    if (!m || !m.color) return;
+    const h = m.color.getHex();
+    if (h === 0x8a95a2) {
+      m.color.setHex(0xbcc6d2);
+      m.metalness = 0.34;
+      m.roughness = 0.46;
+      m.envMapIntensity = 2.4;
+    } else if (h === 0x1d2228) {
+      m.color.setHex(0x5c6773);
+      m.metalness = 0.4;
+      m.envMapIntensity = 2.2;
+    } else if (h === 0x16303f) {
+      m.color.setHex(0x3d7296);
+      m.metalness = 0.1;
+      m.envMapIntensity = 2.6;
+    }
+    m.needsUpdate = true;
+  });
 }
 
 // ------------------------------------------------------------------- lights
@@ -315,6 +373,7 @@ function tick(now) {
         softenCity();
       }
       lightenGrey(sf.scene);
+      lightenJet();
       fixDebris(sf.renderer, sf.scene);
     } catch (e) {
       // never let a look fix stop the game
