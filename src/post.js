@@ -261,21 +261,24 @@ const gradeShader = {
     }`,
 };
 
-// Soft sun shadows for small screens. The world only sets the shadow flags on
-// desktop, so the flags and the light are set up here for phones. Big meshes
-// (sky, ocean, terrain) receive the shadow but do not throw it, which keeps
-// the extra draw cheap.
-function enableSoftShadows(renderer, scene) {
+// Soft sun shadows on every device. The shadow flags and the light are set up
+// here, so phones get shadows too. Big meshes (sky, ocean, terrain) receive
+// the shadow but do not throw it, which keeps the extra draw cheap.
+function enableSoftShadows(renderer, scene, low) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const sun = scene.children.find((o) => o.isDirectionalLight);
   if (!sun) return;
   sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
-  sun.shadow.bias = -0.0008;
-  sun.shadow.radius = 4;
+  // A tight box around the jet and a normal bias keep the fine window
+  // pattern of the towers from turning into white speckle (shadow acne).
+  const box = low ? 900 : 1400;
+  sun.shadow.mapSize.set(low ? 1024 : 2048, low ? 1024 : 2048);
+  sun.shadow.bias = low ? -0.0012 : -0.0006;
+  sun.shadow.normalBias = low ? 2 : 1.2;
+  sun.shadow.radius = 3;
   const sc = sun.shadow.camera;
-  sc.left = -1400; sc.right = 1400; sc.top = 1400; sc.bottom = -1400;
+  sc.left = -box; sc.right = box; sc.top = box; sc.bottom = -box;
   sc.near = 200; sc.far = 9000;
   sc.updateProjectionMatrix();
   if (sun.target && !sun.target.parent) scene.add(sun.target);
@@ -298,13 +301,15 @@ export function createPost(renderer, scene, camera, opts = {}) {
   const size = renderer.getSize(new THREE.Vector2());
   const dpr = renderer.getPixelRatio();
 
-  if (low) enableSoftShadows(renderer, scene);
+  enableSoftShadows(renderer, scene, low);
 
   const target = new THREE.WebGLRenderTarget(size.x * dpr, size.y * dpr, {
     type: THREE.HalfFloatType,
-    // edges get a little smoothing on every device, so towers and wings
-    // do not stair-step
-    samples: low ? 2 : 4,
+    // Edge smoothing. A phone keeps the buffer single sample, because the fog
+    // pass reads the depth buffer and a multisampled depth buffer comes back
+    // noisy (white speckle on the towers). The last pass of extras2 runs FXAA
+    // on every device, so the edges still get smoothed.
+    samples: low ? 0 : 4,
   });
   const depthTex = new THREE.DepthTexture(Math.round(size.x * dpr), Math.round(size.y * dpr));
   depthTex.type = THREE.UnsignedIntType;
