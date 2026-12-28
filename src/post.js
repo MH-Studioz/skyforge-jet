@@ -123,8 +123,8 @@ const flareShader = {
         d.x *= uAspect;
         float r = length(d);
         float rad = 0.030 + float(i) * 0.016;
-        float disc = smoothstep(rad, rad * 0.5, r) * 0.16;
-        float ring = smoothstep(rad * 0.72, rad * 0.94, r) * smoothstep(rad * 1.02, rad * 0.92, r) * 0.28;
+        float disc = smoothstep(rad, rad * 0.5, r) * 0.26;
+        float ring = smoothstep(rad * 0.72, rad * 0.94, r) * smoothstep(rad * 1.02, rad * 0.92, r) * 0.42;
         acc += tintFor(float(i)) * (disc + ring);
       }
 
@@ -140,7 +140,7 @@ const flareShader = {
         float lb = max(max(b.r, b.g), b.b);
         streak += (smoothstep(1.2, 4.0, la) + smoothstep(1.2, 4.0, lb)) * w;
       }
-      acc += vec3(0.45, 0.70, 1.0) * streak * 0.09;
+      acc += vec3(0.45, 0.70, 1.0) * streak * 0.14;
 
       gl_FragColor = vec4(base.rgb + acc * uVisible, 1.0);
     }`,
@@ -268,7 +268,9 @@ export function createPost(renderer, scene, camera, opts = {}) {
 
   const target = new THREE.WebGLRenderTarget(size.x * dpr, size.y * dpr, {
     type: THREE.HalfFloatType,
-    samples: low ? 0 : 2,
+    // edges get a little smoothing on every device, so towers and wings
+    // do not stair-step
+    samples: low ? 2 : 4,
   });
   const depthTex = new THREE.DepthTexture(Math.round(size.x * dpr), Math.round(size.y * dpr));
   depthTex.type = THREE.UnsignedIntType;
