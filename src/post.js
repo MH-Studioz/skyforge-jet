@@ -198,10 +198,13 @@ const motionShader = (taps) => ({
     void main() {
       if (uAmount < 0.002) { gl_FragColor = texture2D(tDiffuse, vUv); return; }
       vec2 dir = vUv - 0.5;
+      // strongest at the frame edge, nearly clean in the middle, so the
+      // towers stay readable while the speed still reads
+      float edge = 0.35 + 0.65 * smoothstep(0.12, 0.62, length(dir));
       vec3 acc = vec3(0.0);
       for (int i = 0; i < TAPS; i++) {
         float t = float(i) / float(TAPS - 1);
-        acc += texture2D(tDiffuse, vUv - dir * uAmount * 0.028 * t).rgb;
+        acc += texture2D(tDiffuse, vUv - dir * uAmount * edge * 0.016 * t).rgb;
       }
       gl_FragColor = vec4(acc / float(TAPS), 1.0);
     }`,
