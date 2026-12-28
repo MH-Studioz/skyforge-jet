@@ -124,7 +124,10 @@ function patchRender(r) {
   patched = true;
   const draw = r.render.bind(r);
   r.render = function (scene, cam) {
-    if (spec.on) placeSpec(cam);
+    // Only the flight camera. The look passes draw with their own camera, and
+    // moving that one turns the whole screen black.
+    const sf = window.__skyforge;
+    if (spec.on && sf && cam === sf.camera) placeSpec(cam);
     draw(scene, cam);
   };
   watchInput(r);
