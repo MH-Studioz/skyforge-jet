@@ -183,8 +183,8 @@ const fogShader = {
     }`,
 };
 
-// Motion blur: a short radial smear that grows with speed. It starts as soon
-// as the jet gets fast, so the speed reads on the screen.
+// Motion blur: a short radial smear that grows with speed. Six taps keep the
+// smear smooth, so bright windows do not break up into white streaks.
 const motionShader = (taps) => ({
   defines: { TAPS: taps },
   uniforms: { tDiffuse: { value: null }, uAmount: { value: 0 } },
@@ -201,7 +201,7 @@ const motionShader = (taps) => ({
       vec3 acc = vec3(0.0);
       for (int i = 0; i < TAPS; i++) {
         float t = float(i) / float(TAPS - 1);
-        acc += texture2D(tDiffuse, vUv - dir * uAmount * 0.05 * t).rgb;
+        acc += texture2D(tDiffuse, vUv - dir * uAmount * 0.028 * t).rgb;
       }
       gl_FragColor = vec4(acc / float(TAPS), 1.0);
     }`,
@@ -333,7 +333,7 @@ export function createPost(renderer, scene, camera, opts = {}) {
   }
 
   // Speed blur runs on every device; the phone version is cheaper.
-  const motionPass = new ShaderPass(motionShader(low ? 4 : 6));
+  const motionPass = new ShaderPass(motionShader(low ? 6 : 8));
   composer.addPass(motionPass);
 
   // God rays are a 10-24 tap blur of the whole screen: a phone skips them.
@@ -373,7 +373,7 @@ export function createPost(renderer, scene, camera, opts = {}) {
         fogPass.uniforms.uNear.value = camera.near;
         fogPass.uniforms.uFar.value = camera.far;
       }
-      motionPass.uniforms.uAmount.value = Math.max(0, Math.min(1, (speed - 120) / 260));
+      motionPass.uniforms.uAmount.value = Math.max(0, Math.min(1, (speed - 130) / 300));
       godPass.uniforms.uSun.value.copy(sunScreen);
       godPass.uniforms.uStrength.value = sunVisible ? 0.22 : 0;
       godPass.uniforms.uTime.value = elapsed;
