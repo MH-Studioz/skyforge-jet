@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { CITY, hash2, rng } from './world.js?v=26';
 
 function facadeTexture(seed, style) {
-  const S = 256;
+  // 512 texels, not 256: from the air the windows stay sharp instead of
+  // turning into grey mush
+  const S = 512;
   const cv = document.createElement('canvas');
   cv.width = cv.height = S;
   const g = cv.getContext('2d');
@@ -13,7 +15,7 @@ function facadeTexture(seed, style) {
   const cw = S / GRID_X;
   const ch = S / GRID_Y;
 
-  g.fillStyle = style === 1 ? '#b3a998' : style === 2 ? '#5a626d' : '#939fac';
+  g.fillStyle = style === 1 ? '#c4b8a4' : style === 2 ? '#6d7784' : '#a6b1be';
   g.fillRect(0, 0, S, S);
 
   // soft vertical shading: brighter at the top, dirtier near the street
@@ -49,7 +51,7 @@ function facadeTexture(seed, style) {
         gg.addColorStop(1, '#7fa6c4');
       } else {
         // unlit glass stays dark, so the lit rooms carry the sparkle
-        const sky = style === 2 ? 34 : 44;
+        const sky = style === 2 ? 46 : 58;
         gg.addColorStop(0, `rgb(${sky + 34},${sky + 44},${sky + 58})`);
         gg.addColorStop(0.5, `rgb(${sky + 6},${sky + 12},${sky + 22})`);
         gg.addColorStop(1, `rgb(${sky - 10},${sky - 4},${sky + 8})`);
@@ -83,7 +85,7 @@ function facadeTexture(seed, style) {
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 8;
+  t.anisotropy = 16;
   return t;
 }
 
@@ -144,48 +146,73 @@ const CITY_BANDS = [
 // One tile of city street: a road cross at the tile centre, with sidewalk,
 // lane paint and asphalt grain. The tile repeats over the whole city.
 function roadTexture() {
-  const S = 256;
+  // 512 texels: lane paint and kerbs read cleanly from altitude
+  const S = 512;
   const cv = document.createElement('canvas');
   cv.width = cv.height = S;
   const g = cv.getContext('2d');
-  g.fillStyle = '#6d6a63';
+  g.fillStyle = '#8b877e';
   g.fillRect(0, 0, S, S);
 
   // pavement slabs between the roads
-  g.strokeStyle = 'rgba(30,32,34,0.35)';
-  g.lineWidth = 1;
-  for (let i = 0; i < S; i += 16) {
+  g.strokeStyle = 'rgba(40,42,44,0.22)';
+  g.lineWidth = 1.5;
+  for (let i = 0; i < S; i += 24) {
     g.beginPath(); g.moveTo(i, 0); g.lineTo(i, S); g.stroke();
     g.beginPath(); g.moveTo(0, i); g.lineTo(S, i); g.stroke();
   }
+  // a soft tone change across each block face, so it is not one flat sheet
+  for (let i = 0; i < 26; i++) {
+    g.fillStyle = `rgba(${i % 3 ? 255 : 0},${i % 3 ? 255 : 0},${i % 3 ? 255 : 0},0.035)`;
+    g.fillRect(Math.random() * S, Math.random() * S, 40 + Math.random() * 90, 30 + Math.random() * 70);
+  }
 
-  const ROAD = 52;
+  const ROAD = 104;
   const a = (S - ROAD) / 2;
-  g.fillStyle = '#2b2d31';
+  g.fillStyle = '#42464c';
   g.fillRect(a, 0, ROAD, S);
   g.fillRect(0, a, S, ROAD);
-  // curbs
-  g.fillStyle = '#9a9690';
-  g.fillRect(a - 3, 0, 3, S);
-  g.fillRect(a + ROAD, 0, 3, S);
-  g.fillRect(0, a - 3, S, 3);
-  g.fillRect(0, a + ROAD, S, 3);
-  // centre paint, dashed
-  g.fillStyle = 'rgba(240,232,205,0.75)';
-  for (let d = 0; d < S; d += 26) {
-    g.fillRect(S / 2 - 1.5, d, 3, 13);
-    g.fillRect(d, S / 2 - 1.5, 13, 3);
+  // kerbs
+  g.fillStyle = '#c3beb4';
+  g.fillRect(a - 5, 0, 5, S);
+  g.fillRect(a + ROAD, 0, 5, S);
+  g.fillRect(0, a - 5, S, 5);
+  g.fillRect(0, a + ROAD, S, 5);
+  // lane paint: a solid centre pair with dashes beside it
+  g.fillStyle = 'rgba(246,238,206,0.82)';
+  for (let d = 0; d < S; d += 52) {
+    g.fillRect(S / 2 - 3, d, 6, 26);
+    g.fillRect(d, S / 2 - 3, 26, 6);
   }
-  // grain in the asphalt
-  g.fillStyle = 'rgba(255,255,255,0.03)';
-  for (let i = 0; i < 340; i++) {
+  g.fillStyle = 'rgba(246,238,206,0.4)';
+  g.fillRect(S / 2 - ROAD * 0.28, 0, 3, S);
+  g.fillRect(S / 2 + ROAD * 0.28, 0, 3, S);
+  g.fillRect(0, S / 2 - ROAD * 0.28, S, 3);
+  g.fillRect(0, S / 2 + ROAD * 0.28, S, 3);
+  // stop bars and a zebra crossing at the junction
+  g.fillStyle = 'rgba(246,238,206,0.55)';
+  for (let k = 0; k < 5; k++) {
+    g.fillRect(S / 2 + 14 + k * 12, a - 34, 7, 22);
+    g.fillRect(S / 2 - 14 - k * 12 - 7, a + ROAD + 12, 7, 22);
+    g.fillRect(a - 34, S / 2 + 14 + k * 12, 22, 7);
+    g.fillRect(a + ROAD + 12, S / 2 - 14 - k * 12 - 7, 22, 7);
+  }
+  // asphalt grain and worn tyre tracks
+  g.fillStyle = 'rgba(0,0,0,0.16)';
+  for (let i = 0; i < 90; i++) {
+    const along = Math.random() < 0.5;
+    g.fillRect(along ? a + ROAD * 0.22 : Math.random() * S,
+      along ? Math.random() * S : a + ROAD * 0.22, along ? ROAD * 0.16 : 3, along ? 26 : ROAD * 0.16);
+  }
+  g.fillStyle = 'rgba(255,255,255,0.05)';
+  for (let i = 0; i < 900; i++) {
     g.fillRect(a + Math.random() * ROAD, Math.random() * S, 2, 2);
     g.fillRect(Math.random() * S, a + Math.random() * ROAD, 2, 2);
   }
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 8;
+  t.anisotropy = 16;
   return t;
 }
 
@@ -314,11 +341,11 @@ export function createCity(site = CITY, low = false) {
       map: tex,
       emissiveMap: tex,
       color: 0xffffff,
-      metalness: 0.42,
-      roughness: 0.5,
-      envMapIntensity: 1.1,
-      emissive: new THREE.Color(0x24303f),
-      emissiveIntensity: 0.6,
+      metalness: 0.3,
+      roughness: 0.44,
+      envMapIntensity: 1.35,
+      emissive: new THREE.Color(0x2a3846),
+      emissiveIntensity: 0.42,
     });
 
     const mesh = new THREE.InstancedMesh(geo, mat, list.length);
@@ -329,14 +356,14 @@ export function createCity(site = CITY, low = false) {
       b.health = 100;
       b.char = 0;
       b.fall = -1;
-      b.shade = 0.68 + ((i * 37) % 29) / 100;
+      b.shade = 0.84 + ((i * 37) % 29) / 120;
       p.set(b.x, CITY.y - 8, b.z);
       s.set(b.w, b.h, b.d);
       m.compose(p, q, s);
       mesh.setMatrixAt(i, m);
       // a little hue spread, so the skyline is not one flat grey
       const hue = hash2(b.x * 0.013, b.z * 0.017);
-      tint.setRGB(b.shade * (0.94 + hue * 0.12), b.shade * (0.97 + hue * 0.04), b.shade * (1.05 - hue * 0.1));
+      tint.setRGB(b.shade * (0.98 + hue * 0.1), b.shade * (0.99 + hue * 0.03), b.shade * (1.02 - hue * 0.07));
       mesh.setColorAt(i, tint);
       if (b.h > 250) tops.push({ x: b.x, y: CITY.y - 8 + b.h + 7, z: b.z });
     });
@@ -348,7 +375,7 @@ export function createCity(site = CITY, low = false) {
   // dark roof slabs, so the window sheet never shows on the top face
   const roofGeo = new THREE.BoxGeometry(1, 1, 1);
   roofGeo.translate(0, 0.5, 0);
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0x39414b, metalness: 0.25, roughness: 0.85 });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x59636f, metalness: 0.22, roughness: 0.78 });
   const roofMesh = new THREE.InstancedMesh(roofGeo, roofMat, blocks.length);
   roofMesh.frustumCulled = false;
   blocks.forEach((b, i) => {
@@ -364,7 +391,7 @@ export function createCity(site = CITY, low = false) {
 
   // Rooftop clutter: AC units, vents and antenna masts on the tallest towers.
   // Small boxes break the outline of a plain slab and add scale to the city.
-  const propMat = new THREE.MeshStandardMaterial({ color: 0x8a929a, roughness: 0.76, metalness: 0.28 });
+  const propMat = new THREE.MeshStandardMaterial({ color: 0xa2aab2, roughness: 0.7, metalness: 0.3 });
   const propGeo = new THREE.BoxGeometry(1, 1, 1);
   const props = [];
   for (const b of blocks) {
@@ -505,3 +532,4 @@ export function createCity(site = CITY, low = false) {
     get destroyed() { return destroyed; },
   };
 }
+
