@@ -178,10 +178,11 @@ function roadTexture() {
   g.fillStyle = '#8b877e';
   g.fillRect(0, 0, S, S);
 
-  // pavement slabs between the roads
-  g.strokeStyle = 'rgba(40,42,44,0.22)';
+  // pavement slabs between the roads: few and soft, because fine lines
+  // turned into white noise when the street was seen from the air
+  g.strokeStyle = 'rgba(40,42,44,0.12)';
   g.lineWidth = 1.5;
-  for (let i = 0; i < S; i += 24) {
+  for (let i = 0; i < S; i += 64) {
     g.beginPath(); g.moveTo(i, 0); g.lineTo(i, S); g.stroke();
     g.beginPath(); g.moveTo(0, i); g.lineTo(S, i); g.stroke();
   }
@@ -197,41 +198,41 @@ function roadTexture() {
   g.fillRect(a, 0, ROAD, S);
   g.fillRect(0, a, S, ROAD);
   // kerbs
-  g.fillStyle = '#c3beb4';
+  g.fillStyle = '#a8a49b';
   g.fillRect(a - 5, 0, 5, S);
   g.fillRect(a + ROAD, 0, 5, S);
   g.fillRect(0, a - 5, S, 5);
   g.fillRect(0, a + ROAD, S, 5);
   // lane paint: a solid centre pair with dashes beside it
-  g.fillStyle = 'rgba(246,238,206,0.82)';
+  g.fillStyle = 'rgba(238,232,208,0.55)';
   for (let d = 0; d < S; d += 52) {
     g.fillRect(S / 2 - 3, d, 6, 26);
     g.fillRect(d, S / 2 - 3, 26, 6);
   }
-  g.fillStyle = 'rgba(246,238,206,0.4)';
+  g.fillStyle = 'rgba(238,232,208,0.3)';
   g.fillRect(S / 2 - ROAD * 0.28, 0, 3, S);
   g.fillRect(S / 2 + ROAD * 0.28, 0, 3, S);
   g.fillRect(0, S / 2 - ROAD * 0.28, S, 3);
   g.fillRect(0, S / 2 + ROAD * 0.28, S, 3);
   // stop bars and a zebra crossing at the junction
-  g.fillStyle = 'rgba(246,238,206,0.55)';
+  g.fillStyle = 'rgba(238,232,208,0.34)';
   for (let k = 0; k < 5; k++) {
     g.fillRect(S / 2 + 14 + k * 12, a - 34, 7, 22);
     g.fillRect(S / 2 - 14 - k * 12 - 7, a + ROAD + 12, 7, 22);
     g.fillRect(a - 34, S / 2 + 14 + k * 12, 22, 7);
     g.fillRect(a + ROAD + 12, S / 2 - 14 - k * 12 - 7, 22, 7);
   }
-  // asphalt grain and worn tyre tracks
-  g.fillStyle = 'rgba(0,0,0,0.16)';
-  for (let i = 0; i < 90; i++) {
+  // a little grime, kept coarse so it does not sparkle at a low angle
+  g.fillStyle = 'rgba(0,0,0,0.12)';
+  for (let i = 0; i < 40; i++) {
     const along = Math.random() < 0.5;
     g.fillRect(along ? a + ROAD * 0.22 : Math.random() * S,
       along ? Math.random() * S : a + ROAD * 0.22, along ? ROAD * 0.16 : 3, along ? 26 : ROAD * 0.16);
   }
-  g.fillStyle = 'rgba(255,255,255,0.05)';
-  for (let i = 0; i < 900; i++) {
-    g.fillRect(a + Math.random() * ROAD, Math.random() * S, 2, 2);
-    g.fillRect(Math.random() * S, a + Math.random() * ROAD, 2, 2);
+  g.fillStyle = 'rgba(255,255,255,0.035)';
+  for (let i = 0; i < 90; i++) {
+    g.fillRect(a + Math.random() * ROAD, Math.random() * S, 6, 6);
+    g.fillRect(Math.random() * S, a + Math.random() * ROAD, 6, 6);
   }
   const t = new THREE.CanvasTexture(cv);
   t.colorSpace = THREE.SRGBColorSpace;
