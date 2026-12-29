@@ -25,11 +25,12 @@
 //    they hung there for half a minute. Only show a plate once it is near the
 //    ground, and use a lighter metal.
 //
-// 7. The black thing in the view: during a hard turn the camera lags and slides
-//    close to the jet, so the plane fills the middle of the screen. Its metal
-//    has no bright sky to mirror from that angle, so it draws almost black.
-//    Keep the camera at a safe distance, and give the jet body, the dark trim
-//    and the glass a lighter colour, so the plane never reads as a black blob.
+// 7. The black thing in the view: the chase camera trailed the plane with a
+//    delay, so a turn swung it round to the side of the jet and the plane
+//    filled the middle of the screen. Place the chase camera on a fixed, longer
+//    arm behind the plane every frame, and give the jet body, the dark trim
+//    and the glass a lighter colour.
+import * as THREE from 'three';
 import { terrainHeight } from './world.js?v=21';
 
 const hold = { mode: '', y: 0 };
@@ -124,23 +125,28 @@ function watchInput(draw) {
   window.addEventListener('pointercancel', () => { drag = null; });
 }
 
-// The plane must never sit on the lens. The camera follows with a delay, so a
-// quick turn can bring it right up to the tail, and then the dark hull fills
-// the middle of the screen. Push it back to a safe distance.
-const MIN_CAM = 17;
-function keepBack(sf, cam) {
+// The game sets the camera just before every draw, so take our place there.
+// The old chase camera followed with a delay. In a turn it swung round to the
+// side of the plane, and the plane filled the screen with a dark shape. Put
+// the camera on a fixed arm behind and above the plane each frame, further
+// back than before, so the plane stays small and never crosses the lens.
+const CHASE_UP = 6.5;
+const CHASE_BACK = 40;
+const LOOK_UP = 2;
+const LOOK_AHEAD = -110;
+const chasePos = new THREE.Vector3();
+const chaseLook = new THREE.Vector3();
+
+function placeChase(sf, cam) {
   const jet = sf.jet && sf.jet.group;
   if (!jet) return;
-  const dx = cam.position.x - jet.position.x;
-  const dy = cam.position.y - jet.position.y;
-  const dz = cam.position.z - jet.position.z;
-  const d = Math.hypot(dx, dy, dz);
-  if (d < 0.001 || d >= MIN_CAM) return;
-  const k = MIN_CAM / d;
-  cam.position.set(jet.position.x + dx * k, jet.position.y + dy * k, jet.position.z + dz * k);
+  chasePos.set(0, CHASE_UP, CHASE_BACK).applyQuaternion(jet.quaternion).add(jet.position);
+  chaseLook.set(0, LOOK_UP, LOOK_AHEAD).applyQuaternion(jet.quaternion).add(jet.position);
+  cam.position.copy(chasePos);
+  cam.up.set(0, 1, 0).applyQuaternion(jet.quaternion);
+  cam.lookAt(chaseLook);
 }
 
-// The game sets the camera just before every draw, so take our place there.
 function patchRender(r) {
   if (patched) return;
   patched = true;
@@ -151,7 +157,7 @@ function patchRender(r) {
     const sf = window.__skyforge;
     if (sf && cam === sf.camera) {
       if (spec.on) placeSpec(cam);
-      else if (sf.mode === 'play') keepBack(sf, cam);
+      else if (sf.mode === 'play') placeChase(sf, cam);
     }
     draw(scene, cam);
   };
