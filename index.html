@@ -1,1 +1,393 @@
-__INDEX__
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#05080d" />
+<meta name="mobile-web-app-capable" content="yes" />
+<title>SKYFORGE — Fighter Jet</title>
+<meta name="description" content="SKYFORGE is a free browser fighter jet game. Fly 8 missions over a coast at war: shoot drones and enemy jets, bomb the harbour and the cities, ride a storm, and fly a night raid. Plays on phone and desktop, no download." />
+<meta name="keywords" content="skyforge, fighter jet game, browser flight game, free jet game, 3d flight sim, webgl flight game, airplane game, jet fighter, dogfight game, phone flight game, no download game, air combat" />
+<meta name="author" content="MH Studioz" />
+<meta property="og:title" content="SKYFORGE — Fighter Jet" />
+<meta property="og:description" content="Free browser fighter jet game. Eight missions over a coast at war. Plays on phone and desktop." />
+<meta property="og:type" content="website" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2305080d'/%3E%3Cpath d='M16 4 L20 19 L29 24 L29 27 L19 25 L16 29 L13 25 L3 27 L3 24 L12 19 Z' fill='%236fd0ff'/%3E%3C/svg%3E" />
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2305080d'/%3E%3Cpath d='M16 4 L20 19 L29 24 L29 27 L19 25 L16 29 L13 25 L3 27 L3 24 L12 19 Z' fill='%236fd0ff'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="./src/style.css?v=27" />
+<style>
+  /* photo mode + storm flash (kept here so the main sheet stays cached) */
+  #hud .hud-tr button { pointer-events: auto; }
+  #photoBar {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
+    z-index: 7; display: flex; align-items: center; gap: 12px;
+    padding: 10px 16px;
+    background: rgba(5, 10, 16, 0.78);
+    border: 1px solid rgba(120, 210, 255, 0.25);
+    backdrop-filter: blur(6px);
+    font-size: 9px; letter-spacing: 0.18em;
+  }
+  #photoBar .pk { color: #6fd0ff; }
+  #photoBar .ph { opacity: 0.5; }
+  #photoBar button {
+    font: inherit; letter-spacing: 0.18em; padding: 7px 11px;
+    background: rgba(110, 208, 255, 0.12);
+    border: 1px solid rgba(110, 208, 255, 0.35);
+    color: #dff2ff; cursor: pointer;
+  }
+  #photoBar button:active { background: rgba(110, 208, 255, 0.32); }
+  #flash {
+    position: fixed; inset: 0; z-index: 2; pointer-events: none;
+    background: #dbe8ff; opacity: 0; transition: opacity 70ms linear;
+  }
+  @media (max-width: 640px) {
+    #photoBar { gap: 8px; padding: 8px 10px; font-size: 8px; left: 12px; right: 12px; transform: none; }
+    #photoBar .ph { display: none; }
+  }
+
+  /* pilot guide, kept here so it lands with the page */
+  #guide {
+    position: fixed; inset: 0; z-index: 8;
+    display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 45%, rgba(6,14,24,0.62), rgba(3,6,10,0.9) 75%);
+    backdrop-filter: blur(3px);
+  }
+  #guide .panel {
+    width: min(560px, 93vw); max-height: 90vh; overflow-y: auto;
+    padding: 26px 28px 22px; text-align: left;
+  }
+  #guide h2 { text-align: center; font-size: clamp(18px, 4.4vw, 24px); margin: 10px 0 18px; }
+  .gSec { margin-bottom: 14px; }
+  .gHead { font-size: 9px; letter-spacing: 0.26em; color: #ffcf8a; margin-bottom: 5px; }
+  .gHead b { display: inline-block; min-width: 16px; color: #6fd0ff; }
+  .gSec p { font-size: 11px; line-height: 1.65; color: #a8c6dc; margin-bottom: 6px; }
+  #guide .touchkeys { display: none; }
+  #guide button { width: 100%; margin-top: 6px; }
+  @media (pointer: coarse), (max-width: 820px) {
+    #guide .desk { display: none; }
+    #guide .touchkeys { display: block; }
+    #guide .panel { padding: 20px 18px 16px; }
+    .gSec p { font-size: 10.5px; line-height: 1.55; }
+  }
+
+  /* Phone fit: a tall panel scrolls from the top instead of being cut off,
+     and the status lines get their own rows under the mission card. */
+  #start, #over, #card, #pause { overflow-y: auto; padding: 12px 0; }
+  #start .panel, #over .panel, #card .panel, #pause .panel { margin: auto; }
+  .warn {
+    white-space: nowrap; text-align: center; padding: 6px 14px;
+    color: #ffb09e; background: rgba(38, 6, 4, 0.6);
+    border: 1px solid rgba(255, 90, 60, 0.4);
+  }
+  @media (pointer: coarse), (max-width: 820px) {
+    .warn {
+      top: calc(208px + env(safe-area-inset-top));
+      font-size: 9.5px; letter-spacing: 0.14em; padding: 5px 10px; max-width: 94vw;
+    }
+    .lock {
+      top: calc(266px + env(safe-area-inset-top));
+      font-size: 9px; letter-spacing: 0.14em; white-space: nowrap; padding: 5px 10px;
+    }
+    .radio {
+      bottom: auto; top: calc(318px + env(safe-area-inset-top));
+      max-width: 94vw; justify-content: center;
+      padding: 4px 10px; background: rgba(4, 12, 18, 0.55);
+      border: 1px solid rgba(110, 240, 190, 0.22);
+    }
+    #missionText { font-size: 10.5px; letter-spacing: 0.08em; line-height: 1.4; }
+    #missionHint { font-size: 10px; line-height: 1.5; }
+    .mlbl { font-size: 8.5px; }
+    .mission { padding: 8px 12px 9px; }
+  }
+
+  /* Phone HUD: fewer boxes on screen, so the sky and the city stay clear */
+  @media (max-width: 820px) {
+    #radar { display: none !important; }
+    #missionHint { display: none; }
+    .mlbl { font-size: 7.5px; }
+    #waypoint { font-size: 8.5px; margin-top: 4px; }
+    #score { font-size: 22px; }
+    .ct span { font-size: 7.5px; }
+    .ct i { width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; }
+    .crosshair { opacity: 0.3; }
+    .hud-bl { left: 16px; bottom: 24px; width: 138px; }
+    .stat.small { display: none; }
+  }
+
+  @media (max-width: 480px) {
+    #start .grid, #over .grid { display: none; }
+    #start .brief { max-height: 30vh; overflow-y: auto; margin: 10px 0 12px; }
+    #start .sub { font-size: 11px; line-height: 1.55; }
+    #start .panel { padding: 20px 16px 18px; }
+    #start .keys { margin-bottom: 12px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div id="vignette"></div>
+
+<!-- ---------- HUD ---------- -->
+<div id="hud" class="hidden">
+  <div class="hud-tl">
+    <div class="stat"><span class="k">SPD</span><b id="spd">0</b><span class="u">km/h · M<b id="mach">0.63</b></span></div>
+    <div class="stat"><span class="k">ALT</span><b id="alt">0</b><span class="u">m</span></div>
+    <div class="stat small"><span class="k">MSL</span><b id="msl">6</b><span class="u">FLR <b id="flares">16</b></span></div>
+
+    <div class="mission">
+      <div class="mlbl"><span id="missionCount">M1 · 0 DONE</span></div>
+      <div id="missionText">SHOOT DOWN 3 DRONES</div>
+      <div id="missionHint">Drones circle the coast near your start.</div>
+      <div class="mbar"><i id="missionProg"></i></div>
+      <div id="waypoint">TARGET</div>
+    </div>
+  </div>
+
+  <div class="hud-tr">
+    <button id="photoBtn" aria-label="Photo mode">&#9678;</button>
+    <button id="pauseBtn" aria-label="Pause">II</button>
+    <div id="score">0</div>
+    <div class="lbl">SCORE</div>
+  </div>
+
+  <div class="hud-bl">
+    <div class="lbl">HULL <span id="flapl" class="lamp">FLAPS</span></div>
+    <div class="bar"><i id="hullbar"></i></div>
+    <div class="lbl elbl">BOOST ENERGY</div>
+    <div class="bar" id="energywrap"><i id="energybar"></i></div>
+  </div>
+
+  <div id="warn" class="warn"></div>
+  <div id="lock" class="lock">ENEMY LOCK · TAP FLARE</div>
+  <div id="radio" class="radio"><span id="radioWho">RADIO</span><b id="radioText">—</b></div>
+
+  <div id="missionBanner">
+    <div id="bannerTitle">MISSION 1 OF 6</div>
+    <div id="bannerText">SHOOT DOWN 3 DRONES</div>
+  </div>
+
+  <div class="crosshair"><span></span><span></span></div>
+</div>
+
+<!-- ---------- START ---------- -->
+<div id="start">
+  <div class="panel">
+    <div class="kicker">BROWSER FLIGHT · WEBGL · RAPIER PHYSICS</div>
+    <h1>SKYFORGE</h1>
+    <p class="sub">Fly missions over a coast at war. Shoot drones and enemy jets. Bomb the harbour and the west city. Your afterburner runs on energy: it drains, then refills.</p>
+
+    <div class="brief">
+      <div class="blbl">YOUR MISSIONS</div>
+      <div class="brow"><b>1</b> Shoot down 3 drones over the coast</div>
+      <div class="brow"><b>2</b> Hit 8 targets at the south harbour</div>
+      <div class="brow"><b>3</b> Shoot down 3 enemy jets</div>
+      <div class="brow"><b>4</b> Level 5 blocks in the west city</div>
+      <div class="brow"><b>5</b> Wreck the airbase: 5 targets</div>
+      <div class="brow"><b>6</b> Destroy the radar base: 6 targets</div>
+      <div class="brow"><b>7</b> Night raid: level 3 city blocks</div>
+      <div class="brow"><b>8</b> Storm run on the radar base</div>
+      <div class="bnote">A marker shows your target. Finish a mission to earn score, missiles and flares.</div>
+    </div>
+
+    <div class="grid">
+      <div>Boost energy: limited, refills</div>
+      <div>Enemy jets hunt you</div>
+      <div>Two cities, harbour, two bases</div>
+      <div>Cannon, missiles, flares</div>
+      <div>Sound on by default · M mutes</div>
+      <div>Free flight: go anywhere</div>
+    </div>
+
+    <div class="keys desk">
+      <span><b>W</b>/<b>S</b> climb / dive</span>
+      <span><b>A</b>/<b>D</b> or <b>←</b>/<b>→</b> bank and turn</span>
+      <span><b>Q</b>/<b>E</b> rudder</span>
+      <span><b>V</b> flaps</span>
+      <span><b>G</b> flares</span>
+      <span><b>SHIFT</b> afterburner</span>
+      <span><b>SPACE</b> cannon</span>
+      <span><b>F</b> missile</span>
+      <span><b>O</b> photo mode</span>
+    </div>
+    <div class="keys touchkeys">
+      <span>Drag the left pad to steer and turn</span>
+      <span>Hold <b>FIRE</b> to shoot</span>
+      <span>Tap <b>MSL</b> for a missile</span>
+      <span>Tap <b>FLAP</b> for flaps</span>
+      <span>Tap <b>FLARE</b> to drop decoys</span>
+      <span>Hold <b>BOOST</b> for speed</span>
+    </div>
+
+    <div class="best" id="bestLine"></div>
+
+    <button id="startBtn">START FLIGHT</button>
+    <button id="freshBtn" class="ghost hidden">START FROM MISSION 1</button>
+    <button id="freeBtn" class="ghost">FREE FLIGHT · NO GOAL</button>
+    <button id="guideBtn" class="ghost">PILOT GUIDE · HOW TO PLAY</button>
+    <div class="hint desk">Use a keyboard. Press ENTER to fly. Press P to pause.</div>
+    <div class="hint touchkeys">Tap START FLIGHT to fly.</div>
+  </div>
+</div>
+
+<!-- ---------- TOUCH CONTROLS ---------- -->
+<div id="touch" class="hidden">
+  <div id="stick"><div id="knob"></div><span class="stick-lbl">STEER</span></div>
+  <div id="tbtns">
+    <button id="btnBoost" class="tbtn">BOOST</button>
+    <button id="btnFlap" class="tbtn small">FLAP</button>
+    <button id="btnFlare" class="tbtn small">FLARE<b id="flareBtnCnt" class="cnt">16</b></button>
+    <button id="btnMsl" class="tbtn">MSL</button>
+    <button id="btnFire" class="tbtn">FIRE</button>
+  </div>
+</div>
+
+<!-- ---------- GAME OVER ---------- -->
+<div id="over" class="hidden">
+  <div class="panel small">
+    <div class="kicker">FLIGHT OVER</div>
+    <h2>YOU WENT DOWN</h2>
+    <div class="final">SCORE <b id="finalScore">0</b></div>
+    <div class="final small">MISSIONS DONE <b id="finalMissions">0</b></div>
+    <button id="againBtn">FLY AGAIN</button>
+    <div class="hint desk">Press R or ENTER</div>
+    <div class="hint touchkeys">Tap FLY AGAIN</div>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/",
+    "@dimforge/rapier3d-compat": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs",
+    "./src/game.js?v=25": "./src/game.js?v=30",
+    "./src/game.js?v=26": "./src/game.js?v=30",
+    "./src/game.js?v=27": "./src/game.js?v=30",
+    "./src/world.js?v=25": "./src/world.js?v=33",
+    "./src/world.js?v=27": "./src/world.js?v=33",
+    "./src/world-city.js?v=26": "./src/world-city.js?v=33",
+    "./src/jet.js?v=25": "./src/jet.js?v=28",
+    "./src/jet.js?v=27": "./src/jet.js?v=28",
+    "./src/hostiles.js?v=25": "./src/hostiles.js?v=28",
+    "./src/hostiles.js?v=27": "./src/hostiles.js?v=28",
+    "./src/post.js?v=25": "./src/post.js?v=31",
+    "./src/post.js?v=27": "./src/post.js?v=31"
+  }
+}
+</script>
+<!-- ---------- MISSION CARD (goal before flying, medal after) ---------- -->
+<div id="card" class="hidden">
+  <div class="panel small card">
+    <div class="kicker" id="cardKicker">MISSION 1 OF 6</div>
+    <h2 id="cardTitle">SHOOT DOWN 3 DRONES</h2>
+    <div class="cardHint" id="cardHint">Drones circle the coast near your start.</div>
+    <div class="cardRows" id="cardRows"></div>
+    <button id="cardBtn">TAKE OFF</button>
+    <div class="hint desk">Press ENTER to go on</div>
+    <div class="hint touchkeys">Tap the button to go on</div>
+  </div>
+</div>
+
+<!-- ---------- PILOT GUIDE ---------- -->
+<div id="guide" class="hidden">
+  <div class="panel">
+    <div class="kicker">PILOT GUIDE</div>
+    <h2>HOW TO PLAY</h2>
+
+    <div class="gSec">
+      <div class="gHead"><b>1</b> THE GOAL</div>
+      <p>Fly eight missions over a coast at war. A gold marker shows your target. Hit the targets in the mission. Each win pays score, missiles and flares.</p>
+    </div>
+
+    <div class="gSec">
+      <div class="gHead"><b>2</b> FLY THE JET</div>
+      <p class="desk">W and S climb and dive. A and D, or the arrow keys, bank and turn. Q and E are the rudder. SHIFT is the afterburner. V lowers the flaps.</p>
+      <p class="touchkeys">Drag the left pad to steer and turn. Hold BOOST for speed. Tap FLAP at low speed.</p>
+      <p>The gold energy bar runs the afterburner. It drains in about three seconds and refills when you let go.</p>
+    </div>
+
+    <div class="gSec">
+      <div class="gHead"><b>3</b> FIGHT</div>
+      <p class="desk">SPACE fires the cannon. F launches a missile at the target ahead. G drops flares when an enemy locks on. M mutes the sound.</p>
+      <p class="touchkeys">Hold FIRE for the cannon. Tap MSL for a missile. Tap FLARE when the red lock text shows.</p>
+      <p>A missile follows the target. The cannon is better in short bursts. Flares break an enemy lock.</p>
+    </div>
+
+    <div class="gSec">
+      <div class="gHead"><b>4</b> STAY ALIVE</div>
+      <p>The green hull bar is your life. Crashes and flak take it down. A mission win and a safe base give some back. Enemy jets hunt you, so keep turning.</p>
+    </div>
+
+    <div class="gSec">
+      <div class="gHead"><b>5</b> TIPS</div>
+      <p>Low and fast beats high and slow. Follow the gold marker. Drop flares early. O is photo mode, P is pause.</p>
+    </div>
+
+    <button id="guideClose">GOT IT</button>
+    <div class="hint desk">Press P or ESC to close</div>
+    <div class="hint touchkeys">Tap GOT IT to close</div>
+  </div>
+</div>
+
+<!-- ---------- PAUSE ---------- -->
+<div id="pause" class="hidden">
+  <div class="panel small">
+    <div class="kicker">PAUSED</div>
+    <h2>TAKE A BREAK</h2>
+    <div class="setRows">
+      <div class="setRow"><span>SOUND</span><button id="soundBtn" class="tog">ON</button></div>
+      <div class="setRow"><span>GRAPHICS</span><button id="qualityBtn" class="tog">HIGH</button></div>
+    </div>
+    <div class="mListLbl">ALL MISSIONS · <b id="pauseMissionNow">1</b> IS NEXT</div>
+    <div id="pauseMissions" class="mList"></div>
+    <button id="resumeBtn">RESUME</button>
+    <button id="freePauseBtn" class="ghost">FREE FLIGHT · NO GOAL</button>
+    <button id="guidePauseBtn" class="ghost">PILOT GUIDE · HOW TO PLAY</button>
+    <button id="quitBtn" class="ghost">QUIT TO MENU</button>
+    <div class="hint desk">Press P or ESC to go on</div>
+    <div class="hint touchkeys">Tap RESUME to go on</div>
+  </div>
+</div>
+
+<div id="photoBar" class="hidden">
+  <span class="pk">PHOTO MODE</span>
+  <span class="ph">ARROW KEYS ORBIT</span>
+  <button id="photoSave">SAVE IMAGE</button>
+  <button id="photoExit">EXIT</button>
+</div>
+
+<div id="flash"></div>
+
+<script>
+// Pilot guide: open from the start screen or the pause menu. The capture
+// listener keeps P, ESC and ENTER from reaching the game while it is open.
+const guideLayer = document.getElementById('guide');
+function openGuide() { if (guideLayer) guideLayer.classList.remove('hidden'); }
+function closeGuide() { if (guideLayer) guideLayer.classList.add('hidden'); }
+for (const id of ['guideBtn', 'guidePauseBtn']) {
+  const btn = document.getElementById(id);
+  if (btn) btn.addEventListener('click', openGuide);
+}
+const guideCloseBtn = document.getElementById('guideClose');
+if (guideCloseBtn) guideCloseBtn.addEventListener('click', closeGuide);
+addEventListener('keydown', (ev) => {
+  if (!guideLayer || guideLayer.classList.contains('hidden')) return;
+  if (ev.code === 'Escape' || ev.code === 'KeyP' || ev.code === 'Enter' || ev.code === 'Space') {
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    closeGuide();
+  }
+}, true);
+</script>
+<script type="module" src="./src/main.js?v=31"></script>
+<!-- extra layers: ground splat, Rayleigh sky, old town, air effects -->
+<script type="module" src="./src/extras.js?v=28"></script>
+<!-- second layer: reflections, ambient occlusion, depth of field, haze, FXAA, ground relief, leaf light -->
+<script type="module" src="./src/extras2.js?v=32"></script>
+<!-- radar, enemy markers, hit direction -->
+<script type="module" src="./src/tactical.js?v=6"></script>
+<!-- keeps the wreck above the ground after a crash -->
+<script type="module" src="./src/wreck.js?v=5"></script>
+</body>
+</html>
