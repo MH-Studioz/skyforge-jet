@@ -34,6 +34,13 @@
 //
 // 8. Smoothness: watch the real frame time and step the heavy screen passes
 //    down while the game runs slow, and back up when it runs fast again.
+//
+// 9. Moving sun: the sun swings slowly across the sky, so the shadows of the
+//    city, the port and the jet slide over the ground. The sky, the clouds,
+//    the haze and the sea all follow the same sun.
+//
+// 10. Surf: stronger rolling breakers and a wider, whiter line of foam along
+//     the beach, so the waves read from the air.
 import * as THREE from 'three';
 import { terrainHeight } from './world.js?v=21';
 
@@ -526,6 +533,89 @@ function watchPerf(now, sf) {
   }
 }
 
+// ------------------------------------------------------- moving sun and surf
+const fx = {
+  sunHooked: false, surfHooked: false, light: null, mats: [], base: null,
+  dir: null, scr: null, vis: true, tmp: null,
+};
+
+function hookSun(sf) {
+  if (fx.sunHooked || !sf.post || !sf.scene || !sf.camera) return;
+  let sunL = null;
+  sf.scene.traverse((o) => {
+    if (!sunL && o.isDirectionalLight) sunL = o;
+    const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+    for (const m of mats) {
+      if (m && m.uniforms && m.uniforms.uSunDir && !fx.mats.includes(m)) fx.mats.push(m);
+    }
+  });
+  if (!sunL || !fx.mats.length) return;
+  fx.sunHooked = true;
+  fx.light = sunL;
+  fx.base = sunL.position.clone().normalize();
+  fx.dir = fx.base.clone();
+  fx.scr = sf.post.__sunScreen || new THREE.Vector2(0.5, 0.5);
+  fx.tmp = new THREE.Vector3();
+  const orig = sf.post.render.bind(sf.post);
+  sf.post.render = (sunScreen, sunVisible, elapsed, speed) => {
+    moveSun(sf, elapsed || 0);
+    if (fx.scr) orig(fx.scr, fx.vis, elapsed, speed);
+    else orig(sunScreen, sunVisible, elapsed, speed);
+  };
+}
+
+function moveSun(sf, elapsed) {
+  if (!fx.light || !fx.base) return;
+  // A slow swing of about plus/minus 35 degrees, one full pass in about 2 min.
+  const a = Math.sin(elapsed * 0.05) * 0.62;
+  const ca = Math.cos(a), sa = Math.sin(a);
+  const b = fx.base;
+  fx.dir.set(b.x * ca + b.z * sa, b.y, -b.x * sa + b.z * ca);
+  const jet = sf.jet && sf.jet.group ? sf.jet.group.position : fx.tmp.set(0, 0, 0);
+  const tgt = fx.light.target;
+  if (tgt) {
+    tgt.position.copy(jet);
+    if (tgt.updateMatrixWorld) tgt.updateMatrixWorld();
+  }
+  fx.light.position.copy(jet).addScaledVector(fx.dir, 4000);
+  for (const m of fx.mats) m.uniforms.uSunDir.value.copy(fx.dir);
+  // Keep the lens flare and god rays on the sun as it moves.
+  const cam = sf.camera;
+  if (cam && fx.scr) {
+    fx.tmp.copy(fx.dir).multiplyScalar(20000).add(cam.position).project(cam);
+    fx.scr.set(fx.tmp.x * 0.5 + 0.5, fx.tmp.y * 0.5 + 0.5);
+    fx.vis = fx.tmp.z < 1 && Math.abs(fx.tmp.x) < 1.6 && Math.abs(fx.tmp.y) < 1.6;
+  }
+}
+
+// Stronger surf: tweak the sea shader once, then leave it alone.
+function patchSurf(sf) {
+  if (fx.surfHooked) return;
+  const ocean = sf.world && sf.world.ocean;
+  const m = ocean && ocean.material;
+  if (!m || !m.fragmentShader) return;
+  fx.surfHooked = true;
+  let s = m.fragmentShader;
+  const rep = (a, b) => { if (s.includes(a)) s = s.split(a).join(b); };
+  // taller, sharper waves as the water shallows toward the beach
+  rep('vec2 grad = waveGrad(p, uTime, swell) * (1.0 + shoal * shoal * 1.35);',
+      'vec2 grad = waveGrad(p, uTime, swell) * (1.0 + shoal * shoal * 1.8);');
+  // wider band of wash, more breaker lines and brighter white crests
+  rep('float wash = smoothstep(0.0, 50.0, off) * (1.0 - smoothstep(70.0, 330.0, off));',
+      'float wash = smoothstep(0.0, 36.0, off) * (1.0 - smoothstep(110.0, 420.0, off));');
+  rep('float ph = off * 0.0075 + uTime * 0.42 + n * 0.9;',
+      'float ph = off * 0.0125 + uTime * 0.55 + n * 0.9;');
+  rep('float band = pow(0.5 + 0.5 * sin(ph * 6.2831853), 5.0);',
+      'float band = pow(0.5 + 0.5 * sin(ph * 6.2831853), 3.2);');
+  // wider run-up lip of foam on the sand
+  rep('float lip = smoothstep(-30.0, 6.0, off) * (1.0 - smoothstep(10.0, 46.0, off)) * (0.55 + n * 0.6);',
+      'float lip = smoothstep(-40.0, 8.0, off) * (1.0 - smoothstep(16.0, 78.0, off)) * (0.75 + n * 0.6);');
+  rep('foam = clamp(foam, 0.0, 1.0);',
+      'foam = clamp(foam * 1.3, 0.0, 1.0);');
+  m.fragmentShader = s;
+  m.needsUpdate = true;
+}
+
 // --------------------------------------------------------------------- loop
 function tick(now) {
   const sf = window.__skyforge;
@@ -577,6 +667,8 @@ function tick(now) {
       lightenJet();
       fixDebris(sf.renderer, sf.scene);
       fixCities();
+      hookSun(sf);
+      patchSurf(sf);
     } catch (e) {
       // never let a look fix stop the game
     }
