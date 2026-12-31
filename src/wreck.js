@@ -41,6 +41,12 @@
 //
 // 10. Surf: stronger rolling breakers and a wider, whiter line of foam along
 //     the beach, so the waves read from the air.
+//
+// 11. PBR detail: the metals and walls were flat colour with one roughness
+//     value. Give them surface maps: panel seams, rivets and grime on the
+//     jet, brushed wear on metal, and a grain and roughness spread on
+//     concrete, walls and the land. Every map is drawn in code, so nothing
+//     is downloaded.
 import * as THREE from 'three';
 import { terrainHeight } from './world.js?v=21';
 
@@ -616,6 +622,254 @@ function patchSurf(sf) {
   m.needsUpdate = true;
 }
 
+// ------------------------------------------------------------- PBR detail
+const pbr = { tex: null, cache: null, jet: false, frame: 0, seen: new WeakSet() };
+
+function stretch(f) {
+  let lo = 1, hi = 0;
+  for (let i = 0; i < f.length; i++) { if (f[i] < lo) lo = f[i]; if (f[i] > hi) hi = f[i]; }
+  const k = 1 / Math.max(1e-6, hi - lo);
+  const out = new Float32Array(f.length);
+  for (let i = 0; i < f.length; i++) out[i] = (f[i] - lo) * k;
+  return out;
+}
+
+// Value noise that wraps at the edges, so the map tiles without a seam.
+function valueNoise(S, cells, seed) {
+  const rand = seedRng(seed);
+  const g = new Float32Array(cells * cells);
+  for (let i = 0; i < g.length; i++) g[i] = rand();
+  const out = new Float32Array(S * S);
+  for (let y = 0; y < S; y++) {
+    const fy = (y / S) * cells, iy = Math.floor(fy);
+    const y0 = iy % cells, y1 = (iy + 1) % cells;
+    let ty = fy - iy; ty = ty * ty * (3 - 2 * ty);
+    for (let x = 0; x < S; x++) {
+      const fx = (x / S) * cells, ix = Math.floor(fx);
+      const x0 = ix % cells, x1 = (ix + 1) % cells;
+      let tx = fx - ix; tx = tx * tx * (3 - 2 * tx);
+      const a = g[y0 * cells + x0], b = g[y0 * cells + x1];
+      const c = g[y1 * cells + x0], d = g[y1 * cells + x1];
+      const u = a + (b - a) * tx;
+      out[y * S + x] = u + (c + (d - c) * tx - u) * ty;
+    }
+  }
+  return out;
+}
+
+function fbm(S, seed, cells, fall) {
+  const out = new Float32Array(S * S);
+  let amp = 1, tot = 0;
+  for (let c = 0; c < cells.length; c++) {
+    const n = valueNoise(S, cells[c], seed + c * 131);
+    for (let i = 0; i < out.length; i++) out[i] += n[i] * amp;
+    tot += amp;
+    amp *= fall;
+  }
+  for (let i = 0; i < out.length; i++) out[i] /= tot;
+  return out;
+}
+
+function makeTex(S, write, srgb) {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const g = cv.getContext('2d');
+  const img = g.createImageData(S, S);
+  write(img.data);
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 4;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function greyWrite(field) {
+  return (d) => {
+    for (let i = 0; i < field.length; i++) {
+      const v = Math.max(0, Math.min(1, field[i])) * 255;
+      d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v;
+      d[i * 4 + 3] = 255;
+    }
+  };
+}
+
+// Turn a height field into a tangent space normal map.
+function normalWrite(h, S, k) {
+  return (d) => {
+    for (let y = 0; y < S; y++) {
+      const yu = y === 0 ? S - 1 : y - 1, yd = y === S - 1 ? 0 : y + 1;
+      for (let x = 0; x < S; x++) {
+        const xl = x === 0 ? S - 1 : x - 1, xr = x === S - 1 ? 0 : x + 1;
+        const dx = (h[y * S + xr] - h[y * S + xl]) * k;
+        const dy = (h[yd * S + x] - h[yu * S + x]) * k;
+        let nx = -dx, ny = dy;
+        const l = 1 / Math.sqrt(nx * nx + ny * ny + 1);
+        const i = (y * S + x) * 4;
+        d[i] = (nx * l * 0.5 + 0.5) * 255;
+        d[i + 1] = (ny * l * 0.5 + 0.5) * 255;
+        d[i + 2] = (l * 0.5 + 0.5) * 255;
+        d[i + 3] = 255;
+      }
+    }
+  };
+}
+
+function buildPbr() {
+  const S = 256;
+  const T = {};
+
+  // Grain for walls, concrete and the land: a soft height and a roughness
+  // spread, so the surface is not one flat tone under the moving sun.
+  const grain = stretch(fbm(S, 11, [8, 16, 32, 64], 0.55));
+  const matteH = new Float32Array(S * S);
+  const matteF = new Float32Array(S * S);
+  for (let i = 0; i < grain.length; i++) {
+    matteH[i] = grain[i] * 0.6;
+    matteF[i] = 0.62 + grain[i] * 0.38;
+  }
+  T.matteN = makeTex(S, normalWrite(matteH, S, 3.4));
+  T.matteR = makeTex(S, greyWrite(matteF));
+
+  // Brushed metal: a noise field smeared sideways into fine streaks, mixed
+  // with a little fine grain.
+  const raw = stretch(fbm(S, 29, [16, 64], 0.5));
+  const W = 10;
+  const streak = new Float32Array(S * S);
+  for (let y = 0; y < S; y++) {
+    let sum = 0;
+    for (let k = -W; k <= W; k++) sum += raw[y * S + ((k + S) % S)];
+    for (let x = 0; x < S; x++) {
+      streak[y * S + x] = sum / (2 * W + 1);
+      sum += raw[y * S + ((x + W + 1) % S)] - raw[y * S + ((x - W + S) % S)];
+    }
+  }
+  const sN = stretch(streak);
+  const fine = stretch(fbm(S, 37, [32, 64], 0.6));
+  const metalH = new Float32Array(S * S);
+  const metalF = new Float32Array(S * S);
+  for (let i = 0; i < metalH.length; i++) {
+    const v = sN[i] * 0.75 + fine[i] * 0.25;
+    metalH[i] = v * 0.7;
+    metalF[i] = 0.66 + v * 0.34;
+  }
+  T.metalN = makeTex(S, normalWrite(metalH, S, 2.6));
+  T.metalR = makeTex(S, greyWrite(metalF));
+
+  // Jet skin: two by two panel seams with rivet lines, a roughness spread
+  // and a light grime layer that runs down the fuselage.
+  const base = stretch(fbm(S, 71, [8, 32, 64], 0.5));
+  const VW = 12;
+  const streakV = new Float32Array(S * S);
+  for (let x = 0; x < S; x++) {
+    let sum = 0;
+    for (let k = -VW; k <= VW; k++) sum += base[((k + S) % S) * S + x];
+    for (let y = 0; y < S; y++) {
+      streakV[y * S + x] = sum / (2 * VW + 1);
+      sum += base[((y + VW + 1) % S) * S + x] - base[((y - VW + S) % S) * S + x];
+    }
+  }
+  const sv = stretch(streakV);
+  const panelH = new Float32Array(S * S);
+  const panelF = new Float32Array(S * S);
+  const panelA = new Float32Array(S * S);
+  for (let y = 0; y < S; y++) {
+    const dy = Math.min(y, Math.abs(y - S / 2), S - y);
+    for (let x = 0; x < S; x++) {
+      const dx = Math.min(x, Math.abs(x - S / 2), S - x);
+      const i = y * S + x;
+      const d = Math.min(dx, dy);
+      const groove = d < 3 ? 1 - d / 3 : 0;
+      const rivet = (dx >= 5 && dx <= 6 && dy > 6 && (y & 15) < 4) ||
+                    (dy >= 5 && dy <= 6 && dx > 6 && (x & 15) < 4);
+      panelH[i] = 0.55 + (base[i] - 0.5) * 0.06 - groove * 0.42 + (rivet ? 0.2 : 0);
+      const rf = 0.74 + base[i] * 0.26 + groove * 0.25 - (rivet ? 0.12 : 0);
+      panelF[i] = Math.max(0.5, Math.min(1, rf));
+      const a = 0.84 + sv[i] * 0.16 - groove * 0.22 - (rivet ? 0.04 : 0);
+      panelA[i] = Math.max(0.55, Math.min(1, a));
+    }
+  }
+  T.panelN = makeTex(S, normalWrite(panelH, S, 5.5));
+  T.panelR = makeTex(S, greyWrite(panelF));
+  T.panelA = makeTex(S, (d) => {
+    for (let i = 0; i < panelA.length; i++) {
+      const v = Math.pow(panelA[i], 1 / 2.2) * 255;
+      d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v;
+      d[i * 4 + 3] = 255;
+    }
+  }, true);
+
+  pbr.cache = new Map();
+  return T;
+}
+
+function texCopy(kind, rx, ry) {
+  const key = kind + '|' + rx.toFixed(2) + '|' + ry.toFixed(2);
+  let t = pbr.cache.get(key);
+  if (!t) {
+    t = pbr.tex[kind].clone();
+    t.repeat.set(rx, ry);
+    t.needsUpdate = true;
+    pbr.cache.set(key, t);
+  }
+  return t;
+}
+
+// The player jet: panel seams, rivets, wear and a little grime on the paint.
+function dressJet() {
+  if (pbr.jet) return;
+  const sf = window.__skyforge;
+  const group = sf && sf.jet && sf.jet.group;
+  if (!group) return;
+  if (!pbr.tex) pbr.tex = buildPbr();
+  const T = pbr.tex;
+  pbr.jet = true;
+  group.traverse((o) => {
+    if (!o.isMesh) return;
+    const m = o.material;
+    if (!m || !m.isMeshStandardMaterial || m.isMeshPhysicalMaterial || m.transparent) return;
+    const h = m.color ? m.color.getHex() : 0;
+    if (h !== 0xbcc6d2 && h !== 0x5c6773 && h !== 0xb63b34) return;
+    if (pbr.seen.has(m) || m.normalMap) return;
+    pbr.seen.add(m);
+    m.map = T.panelA;
+    m.normalMap = T.panelN;
+    m.normalScale.set(0.75, 0.75);
+    m.roughnessMap = T.panelR;
+    m.needsUpdate = true;
+  });
+}
+
+// World surfaces: walls with a paint sheet get grain in step with the sheet;
+// plain metals get brushed wear; plain concrete and paint get the matte grain.
+function dressWorld(sf) {
+  if (!pbr.tex) pbr.tex = buildPbr();
+  sf.scene.traverse((o) => {
+    if (!o.isMesh && !o.isInstancedMesh) return;
+    const geo = o.geometry;
+    if (!geo || !geo.attributes || !geo.attributes.uv) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m || !m.isMeshStandardMaterial || m.isMeshPhysicalMaterial || m.transparent) continue;
+      if (pbr.seen.has(m) || m.uniforms) continue;
+      pbr.seen.add(m);
+      if (m.map) {
+        const rx = m.map.repeat.x || 1, ry = m.map.repeat.y || 1;
+        m.roughnessMap = texCopy('matteR', rx, ry);
+        m.normalMap = texCopy('matteN', rx, ry);
+        m.normalScale.set(0.35, 0.35);
+      } else if (!m.normalMap && !m.roughnessMap) {
+        const metal = (m.metalness || 0) >= 0.45;
+        const rep = metal ? 3 : 6;
+        m.roughnessMap = texCopy(metal ? 'metalR' : 'matteR', rep, rep);
+        m.normalMap = texCopy(metal ? 'metalN' : 'matteN', rep, rep);
+        m.normalScale.set(metal ? 0.4 : 0.5, metal ? 0.4 : 0.5);
+      } else continue;
+      m.needsUpdate = true;
+    }
+  });
+}
+
 // --------------------------------------------------------------------- loop
 function tick(now) {
   const sf = window.__skyforge;
@@ -669,6 +923,9 @@ function tick(now) {
       fixCities();
       hookSun(sf);
       patchSurf(sf);
+      dressJet();
+      pbr.frame++;
+      if (pbr.frame % 45 === 1) dressWorld(sf);
     } catch (e) {
       // never let a look fix stop the game
     }
