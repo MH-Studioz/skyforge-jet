@@ -194,7 +194,7 @@
       <div>Boost energy: limited, refills</div>
       <div>Enemy jets hunt you</div>
       <div>Two cities, harbour, two bases</div>
-      <div>Cannon, missiles, flares</div>
+      <div>Cannon, missiles, heavy rockets, flares</div>
       <div>Sound on by default · M mutes</div>
       <div>Free flight: go anywhere</div>
     </div>
@@ -208,12 +208,15 @@
       <span><b>SHIFT</b> afterburner</span>
       <span><b>SPACE</b> cannon</span>
       <span><b>F</b> missile</span>
+      <span><b>B</b> heavy rocket</span>
+      <span><b>1</b>/<b>2</b>/<b>3</b> fire a weapon</span>
       <span><b>O</b> photo mode</span>
     </div>
     <div class="keys touchkeys">
       <span>Drag the left pad to steer and turn</span>
       <span>Hold <b>FIRE</b> to shoot</span>
-      <span>Tap <b>MSL</b> for a missile</span>
+      <span>Tap <b>MSL</b> for a homing missile</span>
+      <span>Tap <b>HEAVY</b> on the weapon strip for a big blast</span>
       <span>Tap <b>FLAP</b> for flaps</span>
       <span>Tap <b>FLARE</b> to drop decoys</span>
       <span>Hold <b>BOOST</b> for speed</span>
@@ -309,14 +312,14 @@
 
     <div class="gSec">
       <div class="gHead"><b>3</b> FIGHT</div>
-      <p class="desk">SPACE fires the cannon. F launches a missile at the target ahead. G drops flares when an enemy locks on. M mutes the sound.</p>
-      <p class="touchkeys">Hold FIRE for the cannon. Tap MSL for a missile. Tap FLARE when the red lock text shows.</p>
-      <p>A missile follows the target. The cannon is better in short bursts. Flares break an enemy lock.</p>
+      <p class="desk">SPACE fires the cannon. F launches a homing missile at the target ahead. B drops a heavy rocket with a big blast for ground targets. G drops flares when an enemy locks on. M mutes the sound.</p>
+      <p class="touchkeys">Hold FIRE for the cannon. Tap MSL for a homing missile. Tap HEAVY on the weapon strip for a heavy rocket. Tap FLARE when the red lock text shows.</p>
+      <p>You have three weapons. The cannon is fast, never runs out, and aims a little for you. A missile chases a plane or a drone. The heavy rocket is best on buildings, ships and bases: its blast is wide. The weapon strip on the screen shows the count of each weapon.</p>
     </div>
 
     <div class="gSec">
       <div class="gHead"><b>4</b> STAY ALIVE</div>
-      <p>The green hull bar is your life. Crashes and flak take it down. A mission win and a safe base give some back. Enemy jets hunt you, so keep turning.</p>
+      <p>The green hull bar is your life. Crashes and flak take it down. The hull repairs itself after a few calm seconds. A mission win and a safe base give some back. Enemy jets hunt you, so keep turning.</p>
     </div>
 
     <div class="gSec">
@@ -388,6 +391,8 @@ addEventListener('keydown', (ev) => {
 <!-- radar, enemy markers, hit direction -->
 <script type="module" src="./src/tactical.js?v=6"></script>
 <!-- keeps the wreck above the ground after a crash -->
-<script type="module" src="./src/wreck.js?v=7"></script>
+<script type="module" src="./src/wreck.js?v=8"></script>
+<!-- weapons, player help and hit feel -->
+<script type="module" src="./src/arsenal.js?v=1"></script>
 </body>
 </html>
