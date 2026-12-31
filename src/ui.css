@@ -1,0 +1,259 @@
+/* SKYFORGE — cockpit UI theme (loaded after style.css, so it sets the look) */
+:root {
+  --bg: #060a11;
+  --ink: #eaf5ff;
+  --mute: #93b4cb;
+  --dim: #6485a0;
+  --line: rgba(130, 200, 255, 0.16);
+  --line2: rgba(130, 200, 255, 0.34);
+  --cyan: #62d2ff;
+  --cyan-deep: #2a9fe0;
+  --amber: #ffbe5c;
+  --amber-deep: #ff8f3c;
+  --green: #46e6a4;
+  --red: #ff5d43;
+  --glass: rgba(7, 15, 26, 0.72);
+  --glass2: rgba(11, 23, 38, 0.58);
+  --disp: 'Chakra Petch', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --body: 'Barlow', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+html, body {
+  background: radial-gradient(1200px 800px at 68% -10%, #13293f 0%, #060a11 62%);
+  color: var(--ink);
+  font-family: var(--body);
+}
+
+::selection { background: rgba(98, 210, 255, 0.35); color: #fff; }
+* { scrollbar-width: thin; scrollbar-color: rgba(130, 200, 255, 0.3) transparent; }
+*::-webkit-scrollbar { width: 6px; height: 6px; }
+*::-webkit-scrollbar-thumb { background: rgba(130, 200, 255, 0.28); border-radius: 3px; }
+button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+
+/* softer, wider cinematic edge */
+#vignette {
+  background:
+    radial-gradient(ellipse at 50% 48%, rgba(0, 0, 0, 0) 54%, rgba(2, 6, 12, 0.5) 100%),
+    linear-gradient(rgba(120, 200, 255, 0.04), rgba(0, 0, 0, 0.14));
+}
+
+/* ============================== HUD ============================== */
+#hud { font-family: var(--disp); }
+/* world markers stay under the HUD panels */
+.hud-tl, .mission, .hud-tr, .hud-bl, #hud #wpnBar, #hud #radar { z-index: 2; }
+#hud #tac, #hud #contacts { z-index: 1; }
+
+.hud-tl { left: 22px; top: 20px; }
+
+.tele {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 9px 18px 10px 12px;
+  background: linear-gradient(90deg, rgba(5, 12, 21, 0.66), rgba(5, 12, 21, 0.28) 70%, rgba(5, 12, 21, 0));
+  border-left: 2px solid var(--cyan);
+  border-radius: 0 6px 6px 0;
+}
+.tele .stat { display: flex; align-items: baseline; gap: 8px; margin: 0; line-height: 1.18; }
+.tele .stat .k {
+  font-size: 9px; letter-spacing: 0.22em; color: var(--cyan); opacity: 0.9;
+  width: 36px; font-weight: 600;
+}
+.tele .stat b {
+  font-size: 25px; font-weight: 600; letter-spacing: 0.02em; color: #fff;
+  text-shadow: 0 0 16px rgba(80, 200, 255, 0.5); font-variant-numeric: tabular-nums;
+}
+.tele .stat .u { font-size: 9px; letter-spacing: 0.14em; color: var(--mute); }
+.tele .stat.small b, .tele .stat b.sm { font-size: 15px; color: #d6efff; text-shadow: 0 0 10px rgba(80, 200, 255, 0.35); }
+.tele .stat .u b { font-size: 13px; color: var(--amber); }
+
+/* mission card, top centre */
+.mission {
+  position: absolute; left: 50%; top: 18px; transform: translateX(-50%);
+  width: min(440px, 44vw); text-align: center;
+  padding: 10px 18px 11px;
+  background: linear-gradient(180deg, rgba(9, 19, 32, 0.78), rgba(6, 13, 23, 0.62));
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flow-root;
+}
+.mission::before {
+  content: ""; position: absolute; left: 22%; right: 22%; top: -1px; height: 2px;
+  background: linear-gradient(90deg, transparent, var(--amber), transparent);
+  border-radius: 2px;
+}
+.mlbl { font-size: 8.5px; letter-spacing: 0.24em; color: var(--cyan); opacity: 0.9; font-weight: 600; }
+#missionText {
+  font-size: 12.5px; font-weight: 600; letter-spacing: 0.1em; line-height: 1.35;
+  margin-top: 3px; color: #fff; text-shadow: 0 0 14px rgba(80, 200, 255, 0.35);
+}
+.mbar { height: 3px; margin-top: 7px; background: rgba(255, 255, 255, 0.1); border-radius: 2px; overflow: hidden; }
+.mbar i {
+  display: block; height: 100%; width: 0%; border-radius: 2px;
+  background: linear-gradient(90deg, var(--amber), var(--amber-deep));
+  box-shadow: 0 0 10px rgba(255, 160, 60, 0.7);
+  transition: width 0.2s linear;
+}
+#waypoint { font-size: 9px; letter-spacing: 0.2em; color: var(--amber); margin-top: 5px; opacity: 0.95; font-weight: 600; }
+#waypoint::before { content: "\25C8  "; opacity: 0.8; }
+#missionHint { font-family: var(--body); font-size: 10px; line-height: 1.45; color: var(--mute); margin-top: 3px; }
+
+/* banner when a mission starts */
+#missionBanner {
+  position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%);
+  width: min(600px, 88vw); padding: 22px 26px; text-align: center;
+  background: radial-gradient(ellipse at center, rgba(4, 10, 18, 0.72), rgba(4, 10, 18, 0) 74%);
+  opacity: 0; transition: opacity 0.4s;
+}
+#missionBanner.show { opacity: 1; }
+#bannerTitle {
+  display: inline-flex; align-items: center; gap: 14px;
+  font-size: 10px; font-weight: 600; letter-spacing: 0.42em; color: var(--amber);
+}
+#bannerTitle::before, #bannerTitle::after {
+  content: ""; width: 34px; height: 1px; background: linear-gradient(90deg, transparent, var(--amber));
+}
+#bannerTitle::after { transform: scaleX(-1); }
+#bannerText {
+  font-size: clamp(19px, 3.4vw, 28px); font-weight: 600; letter-spacing: 0.08em; line-height: 1.4;
+  margin-top: 10px; color: #fff; text-shadow: 0 0 26px rgba(255, 180, 80, 0.5); white-space: pre-line;
+}
+
+/* score + corner buttons */
+.hud-tr { right: 22px; top: 18px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; text-align: right; }
+.trbtns { display: flex; gap: 8px; }
+#pauseBtn, #photoBtn {
+  pointer-events: auto; width: 36px; height: 32px; padding: 0; margin: 0;
+  font-family: var(--disp); font-size: 12px; letter-spacing: 0.04em; font-weight: 600;
+  background: var(--glass2); color: #d6efff;
+  border: 1px solid var(--line2); border-radius: 5px; box-shadow: none;
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+#pauseBtn:hover, #photoBtn:hover { background: rgba(98, 210, 255, 0.26); border-color: var(--cyan); box-shadow: none; transform: none; color: #fff; }
+#pauseBtn:active, #photoBtn:active { transform: translateY(1px); }
+#score {
+  font-size: 34px; font-weight: 700; letter-spacing: 0.04em; line-height: 1; color: #fff;
+  text-shadow: 0 0 18px rgba(80, 200, 255, 0.5); font-variant-numeric: tabular-nums;
+}
+.hud-tr .lbl { font-size: 8.5px; letter-spacing: 0.32em; color: var(--amber); opacity: 0.9; margin-top: 3px; }
+
+/* hull and boost, bottom left */
+.hud-bl {
+  left: 22px; bottom: 22px; width: 236px;
+  padding: 11px 14px 12px;
+  background: linear-gradient(180deg, rgba(8, 17, 29, 0.68), rgba(6, 13, 23, 0.42));
+  border: 1px solid var(--line); border-radius: 6px;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.hud-bl .lbl {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 8.5px; letter-spacing: 0.26em; color: var(--cyan); opacity: 0.95; font-weight: 600;
+}
+.hud-bl .lbl.elbl { margin-top: 9px; color: var(--amber); }
+.hud-bl .lamp { margin-left: auto; }
+.lamp {
+  padding: 1px 6px; border-radius: 3px;
+  font-size: 8px; letter-spacing: 0.18em;
+  border: 1px solid rgba(120, 210, 255, 0.28); color: #7fb6cf; opacity: 0.55;
+}
+.lamp.on {
+  color: #04121c; background: var(--green); border-color: var(--green);
+  box-shadow: 0 0 12px rgba(70, 230, 164, 0.75); opacity: 1;
+}
+.bar {
+  height: 7px; margin-top: 6px; background: rgba(255, 255, 255, 0.1); border-radius: 3px;
+  overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+.bar i {
+  display: block; height: 100%; width: 100%; border-radius: 2px;
+  background: linear-gradient(90deg, var(--green), var(--cyan));
+  box-shadow: 0 0 12px rgba(80, 220, 255, 0.65);
+  transition: width 0.18s linear;
+}
+.bar.low i { background: linear-gradient(90deg, #ff4a33, var(--amber)); animation: lowPulse 0.7s ease-in-out infinite; }
+@keyframes lowPulse { 50% { opacity: 0.55; } }
+#energywrap { height: 4px; }
+#energywrap i { background: linear-gradient(90deg, #ffd166, var(--amber-deep)); box-shadow: 0 0 12px rgba(255, 180, 80, 0.6); }
+#energywrap.low i { background: linear-gradient(90deg, #ff5a3c, var(--amber)); }
+
+/* alerts */
+.hud-bl #dmgTxt { right: 2px; top: -16px; font-size: 10px; }
+.warn {
+  top: 21%; display: inline-block; white-space: nowrap; text-align: center;
+  padding: 7px 16px; border-radius: 4px;
+  font-size: 11.5px; font-weight: 600; letter-spacing: 0.3em; color: #ffb09e;
+  background: rgba(40, 8, 5, 0.62); border: 1px solid rgba(255, 100, 70, 0.5);
+  box-shadow: 0 0 24px rgba(255, 80, 50, 0.28);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  text-shadow: 0 0 14px rgba(255, 90, 60, 0.6);
+}
+.lock {
+  top: 60%; padding: 6px 14px; border-radius: 4px;
+  font-size: 10.5px; font-weight: 600; letter-spacing: 0.24em; color: #ff7a5f;
+  border: 1px solid rgba(255, 90, 60, 0.6); background: rgba(40, 4, 2, 0.62);
+  text-shadow: 0 0 16px rgba(255, 70, 40, 0.8);
+}
+.radio {
+  bottom: 28px; gap: 10px; padding: 6px 12px 6px 8px; border-radius: 5px;
+  background: rgba(5, 13, 22, 0.66); border: 1px solid rgba(110, 240, 190, 0.22);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.radio span {
+  font-family: var(--disp); font-size: 8px; font-weight: 600; letter-spacing: 0.24em; color: #052018;
+  background: var(--green); border: 0; border-radius: 3px; padding: 3px 7px;
+}
+.radio b { font-family: var(--body); font-size: 12px; letter-spacing: 0.03em; font-weight: 500; color: #e2fff3; }
+
+/* crosshair: ring + four ticks */
+.crosshair { width: 52px; height: 52px; opacity: 0.82; }
+.crosshair::before {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 22px; height: 22px;
+  margin: -11px 0 0 -11px; border-radius: 50%;
+  border: 1px solid rgba(159, 240, 255, 0.7);
+  box-shadow: 0 0 10px rgba(120, 240, 255, 0.45), inset 0 0 8px rgba(120, 240, 255, 0.25);
+}
+.crosshair::after {
+  content: ""; position: absolute; left: 50%; top: 50%; width: 3px; height: 3px;
+  margin: -1.5px 0 0 -1.5px; border-radius: 50%; background: #d6fbff;
+  box-shadow: 0 0 7px #9ff0ff;
+}
+.crosshair span { background: none; box-shadow: none; }
+.crosshair span:nth-child(1) {
+  width: 42px; height: 1px;
+  background: linear-gradient(90deg, #9ff0ff 0 7px, transparent 7px 35px, #9ff0ff 35px 42px);
+}
+.crosshair span:nth-child(2) {
+  width: 1px; height: 42px;
+  background: linear-gradient(180deg, #9ff0ff 0 7px, transparent 7px 35px, #9ff0ff 35px 42px);
+}
+
+/* radar and contact markers (from tactical.js — needs #hud to win) */
+#hud #radar {
+  left: 20px; top: 52%; width: 142px; height: 142px; padding: 5px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(9, 22, 36, 0.62), rgba(6, 12, 21, 0.4));
+  border: 1px solid var(--line);
+  box-shadow: 0 0 0 4px rgba(6, 14, 24, 0.28), 0 10px 28px rgba(0, 0, 0, 0.4);
+  filter: none;
+  opacity: 0.96;
+}
+#hud #radar .rh { top: -15px; font-family: var(--disp); font-weight: 600; letter-spacing: 0.3em; color: var(--cyan); opacity: 0.9; }
+#hud #radar .rf { bottom: -14px; font-family: var(--disp); letter-spacing: 0.2em; opacity: 0.6; }
+#hud #contacts .ct span {
+  font-family: var(--disp); font-weight: 600; letter-spacing: 0.06em;
+  text-shadow: 0 1px 3px #000, 0 0 8px rgba(0, 0, 0, 0.9);
+}
+#hud #contacts .ct:not(.off) span {
+  top: 17px; padding: 2px 6px; border-radius: 3px;
+  background: rgba(5, 10, 17, 0.66); border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 9px;
+}
+#hud #contacts .ct.enemy:not(.off) span { border-color: rgba(255, 90, 60, 0.4); color: #ffc7b9; }
+#hud #contacts .ct.drone:not(.off) span { border-color: rgba(255, 178, 74, 0.36); color: #ffdca6; }
+#hud #contacts .ct.goal:not(.off) span {
+  background: rgba(28, 19, 5, 0.72); border-color: rgba(255, 209, 102, 0.5);
+  color: #ffe3a0; font-size: 10px; font-weight: 700; letter-spacing: 0.1em;
+}
+#hud #contacts .ct i { border-width: 1.8px; box-shadow: 0 0 6px rgba(0, 0, 0, 0.7), 0 0 9px currentColor; }
+#hud #hitTxt { font-family: var(--disp); }
